@@ -245,6 +245,9 @@ class ServerSetup(commands.Cog):
             await channel.set_permissions(everyone, view_channel=False, connect=False, speak=False)
             if verified_role:
                 await channel.set_permissions(verified_role, view_channel=True, connect=True, speak=False, use_voice_activation=False)
+            for member in interaction.guild.members:
+                if member.bot:
+                    await channel.set_permissions(member, view_channel=True, connect=True, speak=True)
 
         elif ctype == "intro":
             await channel.set_permissions(everyone, view_channel=False, send_messages=False)
