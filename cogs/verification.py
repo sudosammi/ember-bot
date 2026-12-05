@@ -2,7 +2,7 @@ import asyncio
 import discord
 from discord import app_commands
 from discord.ext import commands
-from utils import load_config, save_config, is_console_channel
+from utils import get_guild_config, update_guild_config, is_console_channel, log_event
 
 class TicketControlView(discord.ui.View):
     def __init__(self):
@@ -10,10 +10,10 @@ class TicketControlView(discord.ui.View):
 
     @discord.ui.button(label="✅ Approve & Verify", style=discord.ButtonStyle.success, custom_id="ember_approve_ticket")
     async def approve_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        cfg = load_config()
+        cfg = get_guild_config(interaction.guild.id)
         staff_role_ids = cfg.get("staff_role_ids", [])
-        verified_role_id = cfg.get("verified_role_id")
-        applicant_role_id = cfg.get("autorole_id")
+        verified_role_id = cfg["roles"].get("verified")
+        applicant_role_id = cfg["roles"].get("applicant")
 
         topic = interaction.channel.topic or ""
         if not topic.startswith("applicant:"):
@@ -22,7 +22,6 @@ class TicketControlView(discord.ui.View):
 
         applicant_id = int(topic.split(":")[1])
 
-        # Hard block: Applicant cannot approve their own ticket
         if interaction.user.id == applicant_id:
             await interaction.response.send_message(
                 "❌ Nice try! You cannot approve your own verification ticket.",
@@ -36,7 +35,7 @@ class TicketControlView(discord.ui.View):
 
         if not (is_owner or has_staff_role):
             await interaction.response.send_message(
-                "❌ Only authorized Camp Staff can approve verifications.",
+                "❌ Only authorized staff can approve verifications.",
                 ephemeral=True
             )
             return
@@ -50,12 +49,13 @@ class TicketControlView(discord.ui.View):
             if applicant_role and applicant_role in applicant.roles:
                 await applicant.remove_roles(applicant_role, reason="Verification completed")
 
+            log_event(interaction.guild.name, "VERIFY", f"{applicant} verified by {interaction.user}")
             await interaction.response.send_message(
-                f"🔥 **{applicant.mention}** has been verified by {interaction.user.mention} and given **{verified_role.name}**! Closing ticket in 5 seconds..."
+                f"🔥 **{applicant.mention}** has been verified by {interaction.user.mention} and granted **{verified_role.name}**! Closing ticket in 5 seconds..."
             )
         else:
             await interaction.response.send_message(
-                "⚠️ Applicant left the server or Verified Role is missing. Closing ticket in 5 seconds..."
+                "⚠️ Applicant left the server or Verified Role is not set in `/setrole`. Closing ticket in 5 seconds..."
             )
 
         await asyncio.sleep(5)
@@ -68,9 +68,9 @@ class VerificationPanelView(discord.ui.View):
 
     @discord.ui.button(label="👋 Say Hi", style=discord.ButtonStyle.primary, custom_id="ember_say_hi")
     async def say_hi_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        cfg = load_config()
-        applicant_role_id = cfg.get("autorole_id")
-        verified_role_id = cfg.get("verified_role_id")
+        cfg = get_guild_config(interaction.guild.id)
+        applicant_role_id = cfg["roles"].get("applicant")
+        verified_role_id = cfg["roles"].get("verified")
         staff_role_ids = cfg.get("staff_role_ids", [])
 
         user_role_ids = {r.id for r in interaction.user.roles}
@@ -116,6 +116,7 @@ class VerificationPanelView(discord.ui.View):
             reason="New Applicant Verification Ticket"
         )
 
+        log_event(interaction.guild.name, "TICKET", f"Opened #{ticket_channel.name} for {interaction.user}")
         await interaction.response.send_message(
             f"🏕️ Your verification ticket is ready: {ticket_channel.mention}",
             ephemeral=True
@@ -123,10 +124,10 @@ class VerificationPanelView(discord.ui.View):
 
         staff_pings = " ".join(ping_mentions) if ping_mentions else interaction.guild.owner.mention
         embed = discord.Embed(
-            title="🔥 Campfire Verification",
+            title="🔥 Verification Ticket",
             description=(
-                f"Hey {interaction.user.mention}! Welcome to **Campfire**.\n"
-                f"Drop your name or who invited you here so our staff can verify you and grant the **Camper** role."
+                f"Hey {interaction.user.mention}! Welcome to **{interaction.guild.name}**.\n"
+                f"Drop your name or who invited you here so our staff can verify you."
             ),
             color=discord.Color.orange()
         )
@@ -142,43 +143,51 @@ class Verification(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @app_commands.command(name="setupverify", description="Deploy the Say Hi verification ticket panel & staff ping roles")
+    @app_commands.command(name="setverification", description="Deploy the Say Hi verification panel & set staff approver roles")
     @app_commands.check(is_console_channel)
-    async def setup_verify(
+    async def set_verification(
         self,
         interaction: discord.Interaction,
-        channel: discord.TextChannel,
-        verified_role: discord.Role,
         staff_role_1: discord.Role,
         staff_role_2: discord.Role = None,
         staff_role_3: discord.Role = None
     ):
+        await interaction.response.defer()
+        cfg = get_guild_config(interaction.guild.id)
+        verify_ch_id = cfg["channels"].get("verification")
+
+        if not verify_ch_id:
+            await interaction.followup.send("⚠️ First bind a verification channel using `/setchannel` (`Verification Channel`).")
+            return
+
+        channel = interaction.guild.get_channel(verify_ch_id)
+        if not channel:
+            await interaction.followup.send("⚠️ Saved verification channel no longer exists. Re-run `/setchannel`.")
+            return
+
         staff_roles = [staff_role_1]
         if staff_role_2:
             staff_roles.append(staff_role_2)
         if staff_role_3:
             staff_roles.append(staff_role_3)
 
-        cfg = load_config()
-        cfg["verify_channel_id"] = channel.id
-        cfg["verified_role_id"] = verified_role.id
         cfg["staff_role_ids"] = [r.id for r in staff_roles]
-        save_config(cfg)
+        update_guild_config(interaction.guild.id, cfg)
 
         embed = discord.Embed(
-            title="🔥 Welcome to Campfire!",
+            title=f"🔥 Welcome to {interaction.guild.name}!",
             description=(
                 "Click the **👋 Say Hi** button below to open a private verification ticket.\n"
-                "Introduce yourself briefly and our staff will hand over your **Camper** role! 🏕️💕"
+                "Introduce yourself briefly and our staff will verify you! 🏕️"
             ),
             color=discord.Color.orange()
         )
         await channel.send(embed=embed, view=VerificationPanelView())
 
         staff_names = ", ".join([f"`{r.name}`" for r in staff_roles])
-        await interaction.response.send_message(
-            f"✅ Verification panel posted in {channel.mention}!\n"
-            f"• **Verified Role:** `{verified_role.name}`\n"
+        log_event(interaction.guild.name, "SETUP", f"Deployed verification panel in #{channel.name} with approvers: {staff_names}")
+        await interaction.followup.send(
+            f"✅ Verification panel deployed in {channel.mention}!\n"
             f"• **Ping & Approver Roles:** {staff_names}"
         )
 
