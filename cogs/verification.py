@@ -30,7 +30,10 @@ class TicketControlView(discord.ui.View):
         if not applicant_id:
             await interaction.followup.send("⚠️ Could not locate applicant record for this ticket. Closing channel...")
             await asyncio.sleep(3)
-            await interaction.channel.delete(reason="Ember Ticket Closed (No Applicant Found)")
+            try:
+                await interaction.channel.delete(reason="Ember Ticket Closed (No Applicant Found)")
+            except discord.NotFound:
+                pass
             return
 
         member = guild.get_member(applicant_id)
@@ -43,6 +46,15 @@ class TicketControlView(discord.ui.View):
                     await member.remove_roles(applicant_role, reason="Ember Verification Approved")
                 if verified_role:
                     await member.add_roles(verified_role, reason="Ember Verification Approved")
+
+                # Disconnect newly verified member from Verification VC if still inside
+                ver_vc_id = cfg["channels"].get("verification_vc")
+                if ver_vc_id and member.voice and member.voice.channel and member.voice.channel.id == ver_vc_id:
+                    try:
+                        await member.move_to(None, reason="Verification complete — removed from Verification VC")
+                    except discord.Forbidden:
+                        pass
+
                 log_event(guild.name, "VERIFY", f"Approved {member} (by {interaction.user})", guild.id)
             except discord.Forbidden:
                 await interaction.followup.send("❌ Missing role hierarchy permissions to swap roles! Move Ember's role higher.")
@@ -98,10 +110,24 @@ class VerificationPanelView(discord.ui.View):
             if existing_ch:
                 await interaction.followup.send(f"⚠️ You already have an open verification ticket: {existing_ch.mention}", ephemeral=True)
                 return
+            else:
+                del cfg["active_tickets"][uid_str]
 
         overwrites = {
-            guild.default_role: discord.PermissionOverwrite(view_channel=False),
-            user: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True),
+            guild.default_role: discord.PermissionOverwrite(
+                view_channel=False,
+                create_public_threads=False,
+                create_private_threads=False,
+                send_messages_in_threads=False
+            ),
+            user: discord.PermissionOverwrite(
+                view_channel=True,
+                send_messages=True,
+                read_message_history=True,
+                create_public_threads=False,
+                create_private_threads=False,
+                send_messages_in_threads=False
+            ),
             guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, manage_channels=True)
         }
         for role in guild.roles:
@@ -141,6 +167,20 @@ class VerificationCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
+    # Clean up config if a ticket channel is manually deleted by staff
+    @commands.Cog.listener()
+    async def on_guild_channel_delete(self, channel: discord.abc.GuildChannel):
+        if not isinstance(channel, discord.TextChannel):
+            return
+        cfg = get_guild_config(channel.guild.id)
+        changed = False
+        for uid, ch_id in list(cfg["active_tickets"].items()):
+            if ch_id == channel.id:
+                del cfg["active_tickets"][uid]
+                changed = True
+        if changed:
+            update_guild_config(channel.guild.id, cfg)
+
     @app_commands.command(name="setupverification", description="Deploy the 'Say Hi' ticket verification panel in the Verification channel")
     @app_commands.check(is_console_channel)
     async def setup_verification(self, interaction: discord.Interaction):
@@ -162,7 +202,7 @@ class VerificationCog(commands.Cog):
             try:
                 old_msg = await ver_ch.fetch_message(old_panel_id)
                 await old_msg.delete()
-            except discord.NotFound:
+            except (discord.NotFound, discord.HTTPException):
                 pass
 
         embed = discord.Embed(

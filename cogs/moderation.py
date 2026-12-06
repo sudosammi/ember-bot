@@ -8,13 +8,23 @@ class ModerationCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
+    def _can_moderate(self, interaction: discord.Interaction, target: discord.Member) -> str | None:
+        if target.id == interaction.guild.owner_id:
+            return "❌ Cannot moderate the server owner."
+        if target.top_role >= interaction.guild.me.top_role:
+            return "❌ Cannot moderate this member due to bot role hierarchy."
+        if interaction.user.id != interaction.guild.owner_id and target.top_role >= interaction.user.top_role:
+            return "❌ You cannot moderate a member with an equal or higher role than yours."
+        return None
+
     @app_commands.command(name="mute", description="Timeout a member for a specified number of minutes")
     @app_commands.describe(member="Target member to timeout", minutes="Duration in minutes (1 to 10080)", reason="Reason for timeout")
     @app_commands.check(is_console_channel)
     async def mute_member(self, interaction: discord.Interaction, member: discord.Member, minutes: int, reason: str = "No reason provided"):
         await interaction.response.defer()
-        if member.top_role >= interaction.guild.me.top_role:
-            await interaction.followup.send("❌ Cannot timeout this member due to role hierarchy.")
+        err = self._can_moderate(interaction, member)
+        if err:
+            await interaction.followup.send(err)
             return
 
         clamped = max(1, min(minutes, 10080))
@@ -42,8 +52,9 @@ class ModerationCog(commands.Cog):
     @app_commands.check(is_console_channel)
     async def kick_member(self, interaction: discord.Interaction, member: discord.Member, reason: str = "No reason provided"):
         await interaction.response.defer()
-        if member.top_role >= interaction.guild.me.top_role:
-            await interaction.followup.send("❌ Cannot kick this member due to role hierarchy.")
+        err = self._can_moderate(interaction, member)
+        if err:
+            await interaction.followup.send(err)
             return
 
         try:
@@ -58,8 +69,9 @@ class ModerationCog(commands.Cog):
     @app_commands.check(is_console_channel)
     async def ban_member(self, interaction: discord.Interaction, member: discord.Member, reason: str = "No reason provided"):
         await interaction.response.defer()
-        if member.top_role >= interaction.guild.me.top_role:
-            await interaction.followup.send("❌ Cannot ban this member due to role hierarchy.")
+        err = self._can_moderate(interaction, member)
+        if err:
+            await interaction.followup.send(err)
             return
 
         try:

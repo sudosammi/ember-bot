@@ -1,4 +1,5 @@
 import os
+import asyncio
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -35,7 +36,7 @@ bot = EmberBot()
 
 @bot.event
 async def on_ready():
-    print(f"\n[SYSTEM] [ONLINE] Ember v2.1 active as {bot.user} (ID: {bot.user.id})")
+    print(f"\n[SYSTEM] [ONLINE] Ember v2.2 active as {bot.user} (ID: {bot.user.id})")
     print(f"[SYSTEM] Connected to {len(bot.guilds)} server(s).\n")
     await bot.change_presence(
         activity=discord.Activity(type=discord.ActivityType.watching, name="Campfire Security 🔥")
@@ -96,7 +97,7 @@ async def setup_ember(ctx: commands.Context):
     log_event(guild.name, "INIT", f"Initialized #{console_ch.name} and #{log_ch.name}", guild.id)
 
     embed = discord.Embed(
-        title="🔥 Ember v2.1 Console Initialized",
+        title="🔥 Ember v2.2 Console Initialized",
         description=(
             f"**CLI Console:** {console_ch.mention}\n"
             f"**Live Logs:** {log_ch.mention}\n\n"
@@ -104,12 +105,16 @@ async def setup_ember(ctx: commands.Context):
             "**Next Setup Commands (Run inside `#ember-console`):**\n"
             "1. `/setrole` — Bind `Applicant`, `Verified`, and `Bot` roles\n"
             "2. `/setchannel` — Configure `Verification`, `Verification VC`, `Music VC`, `Intro`, `Rules`, etc.\n"
-            "3. `/setupverification` — Deploy the ticket verification panel"
+            "3. `/setupverification` — Deploy the ticket verification panel\n"
+            "4. `/emberstatus` — Check live health & bound settings"
         ),
         color=discord.Color.orange()
     )
     await console_ch.send(embed=embed)
-    await ctx.message.add_reaction("✅")
+    try:
+        await ctx.message.add_reaction("✅")
+    except discord.HTTPException:
+        pass
 
 @bot.event
 async def on_message(message: discord.Message):
@@ -124,8 +129,9 @@ async def on_message(message: discord.Message):
                 warn = await message.channel.send(
                     f"⚠️ {message.author.mention}, `#ember-console` is a **CLI-only** channel. Use `/` slash commands."
                 )
-                await warn.delete(delay=4)
-            except discord.Forbidden:
+                await asyncio.sleep(4)
+                await warn.delete()
+            except (discord.Forbidden, discord.NotFound, discord.HTTPException):
                 pass
             return
 

@@ -1,3 +1,4 @@
+import asyncio
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
@@ -34,14 +35,28 @@ async def apply_channel_rules(guild: discord.Guild, cfg: dict, ctype: str, chann
     elif ctype == "verification_vc":
         await channel.set_permissions(everyone, view_channel=False, connect=False, speak=False)
         if applicant_role:
-            await channel.set_permissions(applicant_role, view_channel=True, connect=True, speak=True)
+            await channel.set_permissions(
+                applicant_role,
+                view_channel=True,
+                connect=True,
+                speak=True,
+                use_voice_activation=False
+            )
         if verified_role:
             await channel.set_permissions(verified_role, view_channel=False, connect=False, speak=False)
         await channel.set_permissions(guild.me, view_channel=True, connect=True, speak=True, deafen_members=True)
         for uid in cfg.get("vc_managers", []):
             member = guild.get_member(int(uid))
             if member:
-                await channel.set_permissions(member, view_channel=True, connect=True, speak=True, mute_members=True, move_members=True)
+                await channel.set_permissions(
+                    member,
+                    view_channel=True,
+                    connect=True,
+                    speak=True,
+                    use_voice_activation=True,
+                    mute_members=True,
+                    move_members=True
+                )
 
     elif ctype == "general":
         await channel.set_permissions(everyone, view_channel=False)
@@ -160,18 +175,20 @@ class IntroModal(discord.ui.Modal, title="🔥 Campfire Intro Card"):
         intro_channel = interaction.guild.get_channel(intro_channel_id) if intro_channel_id else interaction.channel
 
         na_parts = [p.strip() for p in self.name_age.value.split("|")]
-        name_val = na_parts[0] if len(na_parts) > 0 else self.name_age.value
-        age_val = na_parts[1] if len(na_parts) > 1 else "—"
+        name_val = na_parts[0] if len(na_parts) > 0 and na_parts[0] else interaction.user.display_name
+        age_val = na_parts[1] if len(na_parts) > 1 and na_parts[1] else "—"
+        nick_val = na_parts[2] if len(na_parts) > 2 and na_parts[2] else interaction.user.display_name
 
         cd_parts = [p.strip() for p in self.country_dms.value.split("|")]
-        country_val = cd_parts[0] if len(cd_parts) > 0 else self.country_dms.value
-        dms_val = cd_parts[1] if len(cd_parts) > 1 else "Ask First"
+        country_val = cd_parts[0] if len(cd_parts) > 0 and cd_parts[0] else self.country_dms.value
+        dms_val = cd_parts[1] if len(cd_parts) > 1 and cd_parts[1] else "Ask First"
 
         ld_parts = [p.strip() for p in self.likes_dislikes.value.split("|")]
         likes_val = ld_parts[0].replace("Likes:", "").strip() if len(ld_parts) > 0 else self.likes_dislikes.value
         dislikes_val = ld_parts[1].replace("Dislikes:", "").strip() if len(ld_parts) > 1 else "—"
 
-        extra_val = self.extra.value.strip() if self.extra.value else "—"
+        hobbies_clean = " ".join(self.hobbies.value.strip().splitlines())
+        extra_clean = " ".join(self.extra.value.strip().splitlines()) if self.extra.value else "—"
 
         formatted_intro = (
             f"༶•┈┈⛧┈♛ ᶦⁿᵗʳᵒ ♛┈⛧┈┈•༶\n"
@@ -180,10 +197,10 @@ class IntroModal(discord.ui.Modal, title="🔥 Campfire Intro Card"):
             f"✰ 𝘾𝙤𝙪𝙣𝙩𝙧𝙮 : {country_val}\n"
             f"✰ 𝙇𝙞𝙠𝙚𝙨 : {likes_val}\n"
             f"✰ 𝘿𝙞𝙨𝙡𝙞𝙠𝙚𝙨 : {dislikes_val}\n"
-            f"✰ 𝙃𝙤𝙗𝙗𝙞𝙚𝙨 : {self.hobbies.value.strip()}\n"
+            f"✰ 𝙃𝙤𝙗𝙗𝙞𝙚𝙨 : {hobbies_clean}\n"
             f"✰ 𝘿𝙈𝙨 : {dms_val}\n"
-            f"✰ 𝙉𝙞𝙘𝙠𝙣𝙖𝙢𝙚𝙨 : {name_val}\n"
-            f"✰ 𝙀𝙭𝙩𝙧𝙖 : {extra_val}"
+            f"✰ 𝙉𝙞𝙘𝙠𝙣𝙖𝙢𝙚𝙨 : {nick_val}\n"
+            f"✰ 𝙀𝙭𝙩𝙧𝙖 : {extra_clean}"
         )
 
         embed = discord.Embed(description=formatted_intro, color=discord.Color.orange())
@@ -211,7 +228,7 @@ class IntroModal(discord.ui.Modal, title="🔥 Campfire Intro Card"):
             try:
                 old_sticky = await intro_channel.fetch_message(sticky_id)
                 await old_sticky.delete()
-            except discord.NotFound:
+            except (discord.NotFound, discord.HTTPException):
                 pass
 
         sticky_embed = discord.Embed(
@@ -246,13 +263,21 @@ class ServerSetup(commands.Cog):
 
     async def _connect_deafened(self, guild: discord.Guild, vc: discord.VoiceChannel):
         try:
-            if guild.voice_client is None:
-                await vc.connect(self_deaf=True, self_mute=False, reconnect=True)
-            elif guild.voice_client.channel.id != vc.id:
-                await guild.voice_client.move_to(vc)
-                await guild.change_voice_state(channel=vc, self_deaf=True, self_mute=False)
-            else:
-                await guild.change_voice_state(channel=vc, self_deaf=True, self_mute=False)
+            if guild.voice_client is not None:
+                if not guild.voice_client.is_connected():
+                    try:
+                        await guild.voice_client.disconnect(force=True)
+                    except Exception:
+                        pass
+                elif guild.voice_client.channel and guild.voice_client.channel.id == vc.id:
+                    await guild.change_voice_state(channel=vc, self_deaf=True, self_mute=False)
+                    return
+                else:
+                    await guild.voice_client.move_to(vc)
+                    await guild.change_voice_state(channel=vc, self_deaf=True, self_mute=False)
+                    return
+
+            await vc.connect(self_deaf=True, self_mute=False, reconnect=True)
         except Exception as e:
             log_event(guild.name, "VC-ERROR", f"Failed to hold Verification VC: {e}", guild.id)
 
@@ -312,9 +337,10 @@ class ServerSetup(commands.Cog):
                 try:
                     await message.delete()
                     warn = await message.channel.send(f"⚠️ {message.author.mention}, this channel is for **media only** (images/videos/links)!")
-                    await warn.delete(delay=4)
+                    await asyncio.sleep(4)
+                    await warn.delete()
                     log_event(message.guild.name, "MEDIA-GUARD", f"Deleted text-only message from {message.author} in #{message.channel.name}", message.guild.id)
-                except discord.Forbidden:
+                except (discord.Forbidden, discord.NotFound, discord.HTTPException):
                     pass
 
     @app_commands.command(name="setrole", description="Configure core server roles (Applicant / Verified / Bot)")
@@ -386,6 +412,13 @@ class ServerSetup(commands.Cog):
         await apply_channel_rules(interaction.guild, cfg, ctype, channel)
 
         if ctype == "intro":
+            old_sticky_id = cfg.get("intro_sticky_msg_id")
+            if old_sticky_id:
+                try:
+                    old_msg = await channel.fetch_message(old_sticky_id)
+                    await old_msg.delete()
+                except (discord.NotFound, discord.HTTPException):
+                    pass
             sticky_embed = discord.Embed(
                 title="📝 Introduce Yourself!",
                 description="Click the button below to fill out your aesthetic intro card. Chatting is locked here so everyone's intro stays clean.",
@@ -430,7 +463,15 @@ class ServerSetup(commands.Cog):
         if action.value == "add":
             if uid_str not in cfg["vc_managers"]:
                 cfg["vc_managers"].append(uid_str)
-            await vc.set_permissions(target, view_channel=True, connect=True, speak=True, mute_members=True, move_members=True)
+            await vc.set_permissions(
+                target,
+                view_channel=True,
+                connect=True,
+                speak=True,
+                use_voice_activation=True,
+                mute_members=True,
+                move_members=True
+            )
             update_guild_config(interaction.guild.id, cfg)
             log_event(interaction.guild.name, "VC-MANAGER", f"Added {target} to Verification VC managers", interaction.guild.id)
             await interaction.followup.send(f"✅ Added {target.mention} as a **Verification VC Manager** in {vc.mention}.")
@@ -442,7 +483,7 @@ class ServerSetup(commands.Cog):
             log_event(interaction.guild.name, "VC-MANAGER", f"Removed {target} from Verification VC managers", interaction.guild.id)
             await interaction.followup.send(f"🗑️ Removed {target.mention} from **Verification VC Managers**.")
 
-    @app_commands.command(name="emberupgrade", description="Upgrade an existing server setup with latest v2.1 channels, thread locks & permissions")
+    @app_commands.command(name="emberupgrade", description="Upgrade an existing server setup with latest v2.2 channels, thread locks & permissions")
     @app_commands.check(is_console_channel)
     async def ember_upgrade(self, interaction: discord.Interaction):
         await interaction.response.defer()
@@ -487,6 +528,13 @@ class ServerSetup(commands.Cog):
                     refreshed += 1
         report.append(f"• Patched permissions & thread-locks on `{refreshed}` configured channel(s)")
 
+        # Clean up any orphaned ticket entries
+        stale_tickets = [uid for uid, ch_id in cfg["active_tickets"].items() if guild.get_channel(ch_id) is None]
+        for uid in stale_tickets:
+            del cfg["active_tickets"][uid]
+        if stale_tickets:
+            report.append(f"• Cleaned `{len(stale_tickets)}` stale ticket record(s)")
+
         bot_role_id = cfg["roles"].get("bot")
         if bot_role_id:
             bot_role = guild.get_role(bot_role_id)
@@ -513,13 +561,49 @@ class ServerSetup(commands.Cog):
             report.append("• ⚠️ `Verification VC` not set yet — optional via `/setchannel`")
 
         update_guild_config(guild.id, cfg)
-        log_event(guild.name, "UPGRADE", "Completed v2.1 server schema & permission upgrade", guild.id)
+        log_event(guild.name, "UPGRADE", "Completed v2.2 server schema & permission upgrade", guild.id)
 
         embed = discord.Embed(
-            title="🚀 Ember v2.1 Server Upgrade Complete",
+            title="🚀 Ember v2.2 Server Upgrade Complete",
             description="\n".join(report),
             color=discord.Color.green()
         )
+        await interaction.followup.send(embed=embed)
+
+    @app_commands.command(name="emberstatus", description="Inspect Ember v2.2 health, bound roles, channels & voice connection")
+    @app_commands.check(is_console_channel)
+    async def ember_status(self, interaction: discord.Interaction):
+        await interaction.response.defer()
+        guild = interaction.guild
+        cfg = get_guild_config(guild.id)
+
+        try:
+            import nacl
+            voice_lib = "✅ PyNaCl Loaded"
+        except ImportError:
+            voice_lib = "❌ PyNaCl Missing"
+
+        vc_status = "⚪ Not Configured"
+        ver_vc_id = cfg["channels"].get("verification_vc")
+        if ver_vc_id:
+            if guild.voice_client and guild.voice_client.is_connected() and guild.voice_client.channel.id == ver_vc_id:
+                vc_status = f"🟢 Connected Deafened (<#{ver_vc_id}>)"
+            else:
+                vc_status = f"🟡 Disconnected (<#{ver_vc_id}>)"
+
+        roles_lines = []
+        for rkey in ["applicant", "verified", "bot"]:
+            rid = cfg["roles"].get(rkey)
+            roles_lines.append(f"• **{rkey.title()}:** {f'<@&{rid}>' if rid else '❌ Unset'}")
+
+        ch_lines = []
+        for ckey, cid in cfg["channels"].items():
+            ch_lines.append(f"• **{ckey}:** {f'<#{cid}>' if cid else '—'}")
+
+        embed = discord.Embed(title="📊 Ember v2.2 Diagnostics", color=discord.Color.orange())
+        embed.add_field(name="System & Voice", value=f"• **Latency:** `{round(self.bot.latency * 1000)}ms`\n• **Voice Lib:** {voice_lib}\n• **Verification VC:** {vc_status}\n• **Open Tickets:** `{len(cfg['active_tickets'])}`", inline=False)
+        embed.add_field(name="Bound Roles", value="\n".join(roles_lines), inline=True)
+        embed.add_field(name="Bound Channels", value="\n".join(ch_lines), inline=True)
         await interaction.followup.send(embed=embed)
 
 async def setup(bot: commands.Bot):
