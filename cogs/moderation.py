@@ -1,78 +1,91 @@
-import datetime
+from datetime import timedelta
 import discord
 from discord import app_commands
 from discord.ext import commands
 from utils import is_console_channel, log_event
 
-class Moderation(commands.Cog):
+class ModerationCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @app_commands.command(name="role", description="Add or remove a role from a member")
-    @app_commands.check(is_console_channel)
-    async def role(self, interaction: discord.Interaction, member: discord.Member, role: discord.Role):
-        await interaction.response.defer()
-        if role in member.roles:
-            await member.remove_roles(role)
-            log_event(interaction.guild.name, "MOD", f"{interaction.user} removed @{role.name} from {member}")
-            await interaction.followup.send(f"➖ Removed `{role.name}` from **{member.display_name}**.")
-        else:
-            await member.add_roles(role)
-            log_event(interaction.guild.name, "MOD", f"{interaction.user} added @{role.name} to {member}")
-            await interaction.followup.send(f"➕ Added `{role.name}` to **{member.display_name}**.")
-
+    # 1. /mute (Timeout member)
     @app_commands.command(name="mute", description="Timeout a member for a specified number of minutes")
+    @app_commands.describe(member="Target member to timeout", minutes="Duration in minutes (1 to 10080)", reason="Reason for timeout")
     @app_commands.check(is_console_channel)
-    async def mute(self, interaction: discord.Interaction, member: discord.Member, minutes: int, reason: str = "No reason provided"):
+    async def mute_member(self, interaction: discord.Interaction, member: discord.Member, minutes: int, reason: str = "No reason provided"):
+        await interaction.response.defer()
+        if member.top_role >= interaction.guild.me.top_role:
+            await interaction.followup.send("❌ Cannot timeout this member due to role hierarchy.")
+            return
+
+        clamped = max(1, min(minutes, 10080))
+        try:
+            await member.timeout(timedelta(minutes=clamped), reason=f"By {interaction.user}: {reason}")
+            log_event(interaction.guild.name, "MOD-MUTE", f"Timed out {member} for {clamped}m ({reason}) [by {interaction.user}]", interaction.guild.id)
+            await interaction.followup.send(f"🔇 Timed out {member.mention} for **{clamped} minute(s)**.\n**Reason:** {reason}")
+        except discord.Forbidden:
+            await interaction.followup.send("❌ Missing **Moderate Members** permission.")
+
+    # 2. /unmute (Remove timeout)
+    @app_commands.command(name="unmute", description="Remove active timeout from a member")
+    @app_commands.describe(member="Target member to unmute")
+    @app_commands.check(is_console_channel)
+    async def unmute_member(self, interaction: discord.Interaction, member: discord.Member):
         await interaction.response.defer()
         try:
-            duration = datetime.timedelta(minutes=minutes)
-            await member.timeout(duration, reason=reason)
-            log_event(interaction.guild.name, "MOD", f"{interaction.user} muted {member} for {minutes}m ({reason})")
-            await interaction.followup.send(f"🔇 **{member.display_name}** muted for {minutes}m. | Reason: `{reason}`")
+            await member.timeout(None, reason=f"Unmuted by {interaction.user}")
+            log_event(interaction.guild.name, "MOD-UNMUTE", f"Removed timeout from {member} [by {interaction.user}]", interaction.guild.id)
+            await interaction.followup.send(f"🔊 Removed timeout from {member.mention}.")
         except discord.Forbidden:
-            await interaction.followup.send(f"❌ Cannot mute **{member.display_name}** (higher/equal permissions or Administrator).")
+            await interaction.followup.send("❌ Missing **Moderate Members** permission.")
 
+    # 3. /kick
     @app_commands.command(name="kick", description="Kick a member from the server")
+    @app_commands.describe(member="Target member to kick", reason="Reason for kick")
     @app_commands.check(is_console_channel)
-    async def kick(self, interaction: discord.Interaction, member: discord.Member, reason: str = "No reason provided"):
+    async def kick_member(self, interaction: discord.Interaction, member: discord.Member, reason: str = "No reason provided"):
         await interaction.response.defer()
-        try:
-            await member.kick(reason=reason)
-            log_event(interaction.guild.name, "MOD", f"{interaction.user} kicked {member} ({reason})")
-            await interaction.followup.send(f"👢 **{member.display_name}** has been kicked. | Reason: `{reason}`")
-        except discord.Forbidden:
-            await interaction.followup.send(f"❌ Cannot kick **{member.display_name}** (role hierarchy too high).")
+        if member.top_role >= interaction.guild.me.top_role:
+            await interaction.followup.send("❌ Cannot kick this member due to role hierarchy.")
+            return
 
+        try:
+            await member.kick(reason=f"By {interaction.user}: {reason}")
+            log_event(interaction.guild.name, "MOD-KICK", f"Kicked {member} ({reason}) [by {interaction.user}]", interaction.guild.id)
+            await interaction.followup.send(f"👢 Kicked **{member}**.\n**Reason:** {reason}")
+        except discord.Forbidden:
+            await interaction.followup.send("❌ Missing **Kick Members** permission.")
+
+    # 4. /ban
     @app_commands.command(name="ban", description="Ban a member from the server")
+    @app_commands.describe(member="Target member to ban", reason="Reason for ban")
     @app_commands.check(is_console_channel)
-    async def ban(self, interaction: discord.Interaction, member: discord.Member, reason: str = "No reason provided"):
+    async def ban_member(self, interaction: discord.Interaction, member: discord.Member, reason: str = "No reason provided"):
         await interaction.response.defer()
+        if member.top_role >= interaction.guild.me.top_role:
+            await interaction.followup.send("❌ Cannot ban this member due to role hierarchy.")
+            return
+
         try:
-            await member.ban(reason=reason)
-            log_event(interaction.guild.name, "MOD", f"{interaction.user} banned {member} ({reason})")
-            await interaction.followup.send(f"🔨 **{member.display_name}** has been banned. | Reason: `{reason}`")
+            await member.ban(reason=f"By {interaction.user}: {reason}")
+            log_event(interaction.guild.name, "MOD-BAN", f"Banned {member} ({reason}) [by {interaction.user}]", interaction.guild.id)
+            await interaction.followup.send(f"🔨 Banned **{member}**.\n**Reason:** {reason}")
         except discord.Forbidden:
-            await interaction.followup.send(f"❌ Cannot ban **{member.display_name}** (role hierarchy too high).")
+            await interaction.followup.send("❌ Missing **Ban Members** permission.")
 
-    @app_commands.command(name="purge", description="Delete a number of messages from a target channel")
+    # 5. /purge (Bulk delete messages in any channel)
+    @app_commands.command(name="purge", description="Delete recent messages in a target channel")
+    @app_commands.describe(channel="Channel to clean", amount="Number of messages to delete (1-100)")
     @app_commands.check(is_console_channel)
-    async def purge(self, interaction: discord.Interaction, channel: discord.TextChannel, amount: int):
+    async def purge_messages(self, interaction: discord.Interaction, channel: discord.TextChannel, amount: int):
         await interaction.response.defer()
-        deleted = await channel.purge(limit=amount)
-        log_event(interaction.guild.name, "MOD", f"{interaction.user} purged {len(deleted)} msgs in #{channel.name}")
-        await interaction.followup.send(f"🧹 Deleted **{len(deleted)}** messages in {channel.mention}.")
-
-    @app_commands.command(name="lock", description="Lock or unlock a text channel")
-    @app_commands.check(is_console_channel)
-    async def lock(self, interaction: discord.Interaction, channel: discord.TextChannel, state: bool):
-        await interaction.response.defer()
-        overwrite = channel.overwrites_for(interaction.guild.default_role)
-        overwrite.send_messages = not state
-        await channel.set_permissions(interaction.guild.default_role, overwrite=overwrite)
-        status = "🔒 Locked" if state else "🔓 Unlocked"
-        log_event(interaction.guild.name, "MOD", f"{interaction.user} {status.lower()} #{channel.name}")
-        await interaction.followup.send(f"{status} {channel.mention}.")
+        clamped = max(1, min(amount, 100))
+        try:
+            deleted = await channel.purge(limit=clamped)
+            log_event(interaction.guild.name, "MOD-PURGE", f"Purged {len(deleted)} msgs in #{channel.name} [by {interaction.user}]", interaction.guild.id)
+            await interaction.followup.send(f"🧹 Deleted **{len(deleted)}** message(s) in {channel.mention}.")
+        except discord.Forbidden:
+            await interaction.followup.send("❌ Missing **Manage Messages** permission in that channel.")
 
 async def setup(bot: commands.Bot):
-    await bot.add_cog(Moderation(bot))
+    await bot.add_cog(ModerationCog(bot))

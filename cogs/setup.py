@@ -1,10 +1,125 @@
 import discord
 from discord import app_commands
-from discord.ext import commands
+from discord.ext import commands, tasks
 from utils import get_guild_config, update_guild_config, is_console_channel, log_event
 
-# --- AESTHETIC INTRO FORM MODAL ---
+# --- HELPER: CENTRALIZED CHANNEL PERMISSION APPLIER ---
+async def apply_channel_rules(guild: discord.Guild, cfg: dict, ctype: str, channel: discord.abc.GuildChannel):
+    applicant_role = guild.get_role(cfg["roles"]["applicant"]) if cfg["roles"].get("applicant") else None
+    verified_role = guild.get_role(cfg["roles"]["verified"]) if cfg["roles"].get("verified") else None
+    bot_role = guild.get_role(cfg["roles"]["bot"]) if cfg["roles"].get("bot") else None
+    everyone = guild.default_role
 
+    if ctype == "verification":
+        await channel.set_permissions(
+            everyone,
+            view_channel=False,
+            send_messages=False,
+            create_public_threads=False,
+            create_private_threads=False,
+            send_messages_in_threads=False
+        )
+        if applicant_role:
+            await channel.set_permissions(
+                applicant_role,
+                view_channel=True,
+                send_messages=False,
+                read_message_history=True,
+                create_public_threads=False,
+                create_private_threads=False,
+                send_messages_in_threads=False
+            )
+        if verified_role:
+            await channel.set_permissions(verified_role, view_channel=False)
+
+    elif ctype == "verification_vc":
+        await channel.set_permissions(everyone, view_channel=False, connect=False, speak=False)
+        if applicant_role:
+            await channel.set_permissions(applicant_role, view_channel=True, connect=True, speak=True)
+        if verified_role:
+            await channel.set_permissions(verified_role, view_channel=False, connect=False, speak=False)
+        await channel.set_permissions(guild.me, view_channel=True, connect=True, speak=True, deafen_members=True)
+        for uid in cfg.get("vc_managers", []):
+            member = guild.get_member(int(uid))
+            if member:
+                await channel.set_permissions(member, view_channel=True, connect=True, speak=True, mute_members=True, move_members=True)
+
+    elif ctype == "general":
+        await channel.set_permissions(everyone, view_channel=False)
+        if applicant_role:
+            await channel.set_permissions(applicant_role, view_channel=False)
+        if verified_role:
+            await channel.set_permissions(verified_role, view_channel=True, send_messages=True, read_message_history=True)
+
+    elif ctype == "only_media":
+        await channel.set_permissions(everyone, view_channel=False)
+        if verified_role:
+            await channel.set_permissions(verified_role, view_channel=True, send_messages=True, attach_files=True, embed_links=True)
+
+    elif ctype == "music_vc":
+        await channel.set_permissions(everyone, view_channel=False, connect=False, speak=False)
+        if verified_role:
+            await channel.set_permissions(verified_role, view_channel=True, connect=True, speak=False, use_voice_activation=False)
+        if bot_role:
+            await channel.set_permissions(bot_role, view_channel=True, connect=True, speak=True)
+        for member in guild.members:
+            if member.bot:
+                await channel.set_permissions(member, view_channel=True, connect=True, speak=True)
+
+    elif ctype == "intro":
+        await channel.set_permissions(
+            everyone,
+            view_channel=False,
+            send_messages=False,
+            create_public_threads=False,
+            create_private_threads=False,
+            send_messages_in_threads=False
+        )
+        if verified_role:
+            await channel.set_permissions(
+                verified_role,
+                view_channel=True,
+                send_messages=False,
+                read_message_history=True,
+                create_public_threads=False,
+                create_private_threads=False,
+                send_messages_in_threads=False
+            )
+
+    elif ctype == "information":
+        await channel.set_permissions(
+            everyone,
+            view_channel=False,
+            send_messages=False,
+            create_public_threads=False,
+            create_private_threads=False,
+            send_messages_in_threads=False
+        )
+        if verified_role:
+            await channel.set_permissions(
+                verified_role,
+                view_channel=True,
+                send_messages=False,
+                add_reactions=True,
+                read_message_history=True,
+                create_public_threads=False,
+                create_private_threads=False,
+                send_messages_in_threads=False
+            )
+
+    elif ctype == "rules":
+        await channel.set_permissions(
+            everyone,
+            view_channel=True,
+            send_messages=False,
+            read_message_history=True,
+            create_public_threads=False,
+            create_private_threads=False,
+            send_messages_in_threads=False
+        )
+
+
+# --- AESTHETIC INTRO FORM MODAL ---
 class IntroModal(discord.ui.Modal, title="🔥 Campfire Intro Card"):
     name_age = discord.ui.TextInput(
         label="Name, Nicknames & Age",
@@ -46,7 +161,6 @@ class IntroModal(discord.ui.Modal, title="🔥 Campfire Intro Card"):
         intro_channel_id = cfg["channels"].get("intro")
         intro_channel = interaction.guild.get_channel(intro_channel_id) if intro_channel_id else interaction.channel
 
-        # Split inputs gracefully for the aesthetic template
         na_parts = [p.strip() for p in self.name_age.value.split("|")]
         name_val = na_parts[0] if len(na_parts) > 0 else self.name_age.value
         age_val = na_parts[1] if len(na_parts) > 1 else "—"
@@ -81,18 +195,16 @@ class IntroModal(discord.ui.Modal, title="🔥 Campfire Intro Card"):
         user_id_str = str(interaction.user.id)
         existing_msg_id = cfg["user_intros"].get(user_id_str)
 
-        # Edit existing intro if user already submitted before
         if existing_msg_id:
             try:
                 old_msg = await intro_channel.fetch_message(existing_msg_id)
                 await old_msg.edit(content=interaction.user.mention, embed=embed)
-                log_event(interaction.guild.name, "INTRO", f"Updated intro card for {interaction.user}")
+                log_event(interaction.guild.name, "INTRO", f"Updated intro card for {interaction.user}", interaction.guild.id)
                 await interaction.followup.send("✅ Your existing intro card has been updated!", ephemeral=True)
                 return
             except discord.NotFound:
                 pass
 
-        # Post new intro and refresh sticky button at bottom
         new_msg = await intro_channel.send(content=interaction.user.mention, embed=embed)
         cfg["user_intros"][user_id_str] = new_msg.id
 
@@ -113,7 +225,7 @@ class IntroModal(discord.ui.Modal, title="🔥 Campfire Intro Card"):
         cfg["intro_sticky_msg_id"] = new_sticky.id
         update_guild_config(interaction.guild.id, cfg)
 
-        log_event(interaction.guild.name, "INTRO", f"Posted new intro card for {interaction.user}")
+        log_event(interaction.guild.name, "INTRO", f"Posted new intro card for {interaction.user}", interaction.guild.id)
         await interaction.followup.send(f"🔥 Your intro has been posted in {intro_channel.mention}!", ephemeral=True)
 
 
@@ -127,26 +239,68 @@ class IntroButtonView(discord.ui.View):
 
 
 # --- SERVER SETUP COG ---
-
 class ServerSetup(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        self.maintain_verification_vc.start()
 
-    # Auto-assign Applicant role on join (Multi-Server)
+    def cog_unload(self):
+        self.maintain_verification_vc.cancel()
+
+    async def _connect_deafened(self, guild: discord.Guild, vc: discord.VoiceChannel):
+        try:
+            if guild.voice_client is None:
+                await vc.connect(self_deaf=True, self_mute=False, reconnect=True)
+            elif guild.voice_client.channel.id != vc.id:
+                await guild.voice_client.move_to(vc)
+                await guild.change_voice_state(channel=vc, self_deaf=True, self_mute=False)
+            else:
+                await guild.change_voice_state(channel=vc, self_deaf=True, self_mute=False)
+        except Exception as e:
+            log_event(guild.name, "VC-ERROR", f"Failed to hold Verification VC: {e}", guild.id)
+
+    # 24/7 Verification VC Keep-Alive Loop
+    @tasks.loop(seconds=30)
+    async def maintain_verification_vc(self):
+        for guild in self.bot.guilds:
+            cfg = get_guild_config(guild.id)
+            vc_id = cfg["channels"].get("verification_vc")
+            if vc_id:
+                vc = guild.get_channel(vc_id)
+                if isinstance(vc, discord.VoiceChannel):
+                    if guild.voice_client is None or not guild.voice_client.is_connected() or guild.voice_client.channel.id != vc.id:
+                        await self._connect_deafened(guild, vc)
+
+    @maintain_verification_vc.before_loop
+    async def before_vc_loop(self):
+        await self.bot.wait_until_ready()
+
+    # Auto-assign Applicant (humans) OR Bot role (bots) on join
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member):
-        if member.bot:
-            return
         cfg = get_guild_config(member.guild.id)
+
+        if member.bot:
+            bot_role_id = cfg["roles"].get("bot")
+            if bot_role_id:
+                role = member.guild.get_role(bot_role_id)
+                if role:
+                    try:
+                        await member.add_roles(role, reason="Ember Auto-Role for Bots")
+                        log_event(member.guild.name, "BOT-JOIN", f"Assigned '{role.name}' to bot {member}", member.guild.id)
+                    except discord.Forbidden:
+                        log_event(member.guild.name, "ERROR", f"Missing permission to assign '{role.name}' to bot {member}", member.guild.id)
+            return
+
         applicant_id = cfg["roles"].get("applicant")
         if applicant_id:
             role = member.guild.get_role(applicant_id)
             if role:
                 try:
                     await member.add_roles(role, reason="Ember Auto-Role on Join")
-                    log_event(member.guild.name, "JOIN", f"Assigned '{role.name}' to {member}")
+                    log_event(member.guild.name, "JOIN", f"Assigned '{role.name}' to {member}", member.guild.id)
                 except discord.Forbidden:
-                    log_event(member.guild.name, "ERROR", f"Missing permission to assign '{role.name}' to {member}")
+                    log_event(member.guild.name, "ERROR", f"Missing permission to assign '{role.name}' to {member}", member.guild.id)
 
     # Enforce Only-Media Channel Filter
     @commands.Cog.listener()
@@ -165,16 +319,17 @@ class ServerSetup(commands.Cog):
                     await message.delete()
                     warn = await message.channel.send(f"⚠️ {message.author.mention}, this channel is for **media only** (images/videos/links)!")
                     await warn.delete(delay=4)
-                    log_event(message.guild.name, "MEDIA-GUARD", f"Deleted text-only message from {message.author} in #{message.channel.name}")
+                    log_event(message.guild.name, "MEDIA-GUARD", f"Deleted text-only message from {message.author} in #{message.channel.name}", message.guild.id)
                 except discord.Forbidden:
                     pass
 
-    # 1. /setrole
-    @app_commands.command(name="setrole", description="Configure core server roles (Applicant / Verified)")
+    # 1. /setrole (Applicant / Verified / Bot)
+    @app_commands.command(name="setrole", description="Configure core server roles (Applicant / Verified / Bot)")
     @app_commands.describe(role_type="Select which role slot to bind", role="Target Discord role")
     @app_commands.choices(role_type=[
-        app_commands.Choice(name="Applicant (Auto-assigned on join)", value="applicant"),
-        app_commands.Choice(name="Verified (Granted after verification)", value="verified")
+        app_commands.Choice(name="Applicant (Auto-assigned to humans on join)", value="applicant"),
+        app_commands.Choice(name="Verified (Granted after verification)", value="verified"),
+        app_commands.Choice(name="Bot Role (Auto-assigned to bots + Music VC speak)", value="bot")
     ])
     @app_commands.check(is_console_channel)
     async def set_role(self, interaction: discord.Interaction, role_type: app_commands.Choice[str], role: discord.Role):
@@ -183,20 +338,40 @@ class ServerSetup(commands.Cog):
         cfg["roles"][role_type.value] = role.id
         update_guild_config(interaction.guild.id, cfg)
 
-        log_event(interaction.guild.name, "SETUP", f"Set role '{role_type.value}' -> @{role.name}")
+        # If Bot role was set, assign to existing bots & refresh Music VC permissions
+        if role_type.value == "bot":
+            assigned_count = 0
+            for member in interaction.guild.members:
+                if member.bot and role not in member.roles:
+                    try:
+                        await member.add_roles(role, reason="Ember Bot Role Sync")
+                        assigned_count += 1
+                    except discord.Forbidden:
+                        pass
+            music_vc_id = cfg["channels"].get("music_vc")
+            if music_vc_id:
+                music_vc = interaction.guild.get_channel(music_vc_id)
+                if music_vc:
+                    await apply_channel_rules(interaction.guild, cfg, "music_vc", music_vc)
+            log_event(interaction.guild.name, "SETUP", f"Set Bot role -> @{role.name} (synced {assigned_count} existing bots)", interaction.guild.id)
+            await interaction.followup.send(f"✅ Bound **{role_type.name}** to `{role.name}` and synced `{assigned_count}` existing bot(s).")
+            return
+
+        log_event(interaction.guild.name, "SETUP", f"Set role '{role_type.value}' -> @{role.name}", interaction.guild.id)
         await interaction.followup.send(f"✅ Bound **{role_type.name}** to `{role.name}`.")
 
-    # 2. /setchannel (Unified 7-Channel Configurator)
+    # 2. /setchannel (Unified 8-Channel Configurator)
     @app_commands.command(name="setchannel", description="Configure channel type & auto-apply security/voice restrictions")
     @app_commands.describe(channel_type="Select channel function", channel="Target text or voice channel")
     @app_commands.choices(channel_type=[
         app_commands.Choice(name="Verification Channel (Locked chat, Applicant only)", value="verification"),
+        app_commands.Choice(name="Verification VC (24/7 Deafened Ember VC for Applicants)", value="verification_vc"),
         app_commands.Choice(name="General Channel (Verified members chat)", value="general"),
         app_commands.Choice(name="Only Media Channel (Auto-deletes text-only msgs)", value="only_media"),
-        app_commands.Choice(name="Music VC Channel (Auto-mutes members, listen only)", value="music_vc"),
+        app_commands.Choice(name="Music VC Channel (Only Bot role speaks, members muted)", value="music_vc"),
         app_commands.Choice(name="Intro Channel (Locked chat + Pop-up Intro Form)", value="intro"),
         app_commands.Choice(name="Information Channel (Read-only announcements)", value="information"),
-        app_commands.Choice(name="Rules Channel (Read-only for everyone)", value="rules")
+        app_commands.Choice(name="Rules Channel (Read-only, threads locked)", value="rules")
     ])
     @app_commands.check(is_console_channel)
     async def set_channel(
@@ -209,47 +384,17 @@ class ServerSetup(commands.Cog):
         cfg = get_guild_config(interaction.guild.id)
         ctype = channel_type.value
 
-        applicant_role = interaction.guild.get_role(cfg["roles"]["applicant"]) if cfg["roles"]["applicant"] else None
-        verified_role = interaction.guild.get_role(cfg["roles"]["verified"]) if cfg["roles"]["verified"] else None
-        everyone = interaction.guild.default_role
-
-        # Validate Voice vs Text
-        if ctype == "music_vc" and not isinstance(channel, discord.VoiceChannel):
-            await interaction.followup.send("❌ Please select a **Voice Channel** for `Music VC Channel`.")
+        vc_types = ["music_vc", "verification_vc"]
+        if ctype in vc_types and not isinstance(channel, discord.VoiceChannel):
+            await interaction.followup.send(f"❌ Please select a **Voice Channel** for `{channel_type.name}`.")
             return
-        if ctype != "music_vc" and not isinstance(channel, discord.TextChannel):
+        if ctype not in vc_types and not isinstance(channel, discord.TextChannel):
             await interaction.followup.send("❌ Please select a **Text Channel** for this option.")
             return
 
-        # Apply Permissions Automatically
-        if ctype == "verification":
-            await channel.set_permissions(everyone, view_channel=False, send_messages=False)
-            if applicant_role:
-                await channel.set_permissions(applicant_role, view_channel=True, send_messages=False, read_message_history=True)
-            if verified_role:
-                await channel.set_permissions(verified_role, view_channel=False)
+        await apply_channel_rules(interaction.guild, cfg, ctype, channel)
 
-        elif ctype == "general":
-            await channel.set_permissions(everyone, view_channel=False)
-            if applicant_role:
-                await channel.set_permissions(applicant_role, view_channel=False)
-            if verified_role:
-                await channel.set_permissions(verified_role, view_channel=True, send_messages=True, read_message_history=True)
-
-        elif ctype == "only_media":
-            await channel.set_permissions(everyone, view_channel=False)
-            if verified_role:
-                await channel.set_permissions(verified_role, view_channel=True, send_messages=True, attach_files=True, embed_links=True)
-
-        elif ctype == "music_vc":
-            await channel.set_permissions(everyone, view_channel=False, connect=False, speak=False)
-            if verified_role:
-                await channel.set_permissions(verified_role, view_channel=True, connect=True, speak=False, use_voice_activation=False)
-
-        elif ctype == "intro":
-            await channel.set_permissions(everyone, view_channel=False, send_messages=False)
-            if verified_role:
-                await channel.set_permissions(verified_role, view_channel=True, send_messages=False, read_message_history=True)
+        if ctype == "intro":
             sticky_embed = discord.Embed(
                 title="📝 Introduce Yourself!",
                 description="Click the button below to fill out your aesthetic intro card. Chatting is locked here so everyone's intro stays clean.",
@@ -258,21 +403,139 @@ class ServerSetup(commands.Cog):
             msg = await channel.send(embed=sticky_embed, view=IntroButtonView())
             cfg["intro_sticky_msg_id"] = msg.id
 
-        elif ctype == "information":
-            await channel.set_permissions(everyone, view_channel=False, send_messages=False)
-            if verified_role:
-                await channel.set_permissions(verified_role, view_channel=True, send_messages=False, add_reactions=True, read_message_history=True)
-
-        elif ctype == "rules":
-            await channel.set_permissions(everyone, view_channel=True, send_messages=False, read_message_history=True)
-
         cfg["channels"][ctype] = channel.id
         update_guild_config(interaction.guild.id, cfg)
 
-        log_event(interaction.guild.name, "SETUP", f"Configured {channel_type.name} -> #{channel.name}")
+        if ctype == "verification_vc":
+            await self._connect_deafened(interaction.guild, channel)
+
+        log_event(interaction.guild.name, "SETUP", f"Configured {channel_type.name} -> #{channel.name}", interaction.guild.id)
         await interaction.followup.send(
             f"✅ **{channel_type.name}** configured on {channel.mention} with automated permissions!"
         )
+
+    # 3. /vcmanager (Add/Remove Humans or Bots to Verification VC)
+    @app_commands.command(name="vcmanager", description="Add or remove a human/bot manager in Verification VC")
+    @app_commands.describe(action="Add or remove VC manager access", target="Human member or Bot (including Ember)")
+    @app_commands.choices(action=[
+        app_commands.Choice(name="Add Manager (Can join, speak & manage Verification VC)", value="add"),
+        app_commands.Choice(name="Remove Manager (Revoke Verification VC override)", value="remove")
+    ])
+    @app_commands.check(is_console_channel)
+    async def vc_manager(self, interaction: discord.Interaction, action: app_commands.Choice[str], target: discord.Member):
+        await interaction.response.defer()
+        cfg = get_guild_config(interaction.guild.id)
+        vc_id = cfg["channels"].get("verification_vc")
+
+        if not vc_id:
+            await interaction.followup.send("❌ Set a `Verification VC` first using `/setchannel`.")
+            return
+
+        vc = interaction.guild.get_channel(vc_id)
+        if not isinstance(vc, discord.VoiceChannel):
+            await interaction.followup.send("❌ Configured Verification VC no longer exists.")
+            return
+
+        uid_str = str(target.id)
+        if action.value == "add":
+            if uid_str not in cfg["vc_managers"]:
+                cfg["vc_managers"].append(uid_str)
+            await vc.set_permissions(target, view_channel=True, connect=True, speak=True, mute_members=True, move_members=True)
+            update_guild_config(interaction.guild.id, cfg)
+            log_event(interaction.guild.name, "VC-MANAGER", f"Added {target} to Verification VC managers", interaction.guild.id)
+            await interaction.followup.send(f"✅ Added {target.mention} as a **Verification VC Manager** in {vc.mention}.")
+        else:
+            if uid_str in cfg["vc_managers"]:
+                cfg["vc_managers"].remove(uid_str)
+            await vc.set_permissions(target, overwrite=None)
+            update_guild_config(interaction.guild.id, cfg)
+            log_event(interaction.guild.name, "VC-MANAGER", f"Removed {target} from Verification VC managers", interaction.guild.id)
+            await interaction.followup.send(f"🗑️ Removed {target.mention} from **Verification VC Managers**.")
+
+    # 4. /emberupgrade (Auto-migrate & patch legacy server setups to v2.1)
+    @app_commands.command(name="emberupgrade", description="Upgrade an existing server setup with latest v2.1 channels, thread locks & permissions")
+    @app_commands.check(is_console_channel)
+    async def ember_upgrade(self, interaction: discord.Interaction):
+        await interaction.response.defer()
+        guild = interaction.guild
+        cfg = get_guild_config(guild.id)
+        report = []
+
+        # 1. Create #ember-logs if missing on legacy server
+        log_ch = guild.get_channel(cfg["log_channel_id"]) if cfg.get("log_channel_id") else None
+        if log_ch is None:
+            log_ch = discord.utils.get(guild.text_channels, name="ember-logs")
+        if log_ch is None:
+            overwrites = {
+                guild.default_role: discord.PermissionOverwrite(
+                    view_channel=False,
+                    send_messages=False,
+                    create_public_threads=False,
+                    create_private_threads=False,
+                    send_messages_in_threads=False
+                ),
+                guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, manage_channels=True)
+            }
+            for role in guild.roles:
+                if role.permissions.administrator:
+                    overwrites[role] = discord.PermissionOverwrite(view_channel=True, send_messages=True)
+            log_ch = await guild.create_text_channel(
+                name="ember-logs",
+                overwrites=overwrites,
+                topic="📜 Ember Live Server Terminal Logs (Joins, Security, Setup & Moderation)."
+            )
+            cfg["log_channel_id"] = log_ch.id
+            report.append(f"• Created live logs channel {log_ch.mention}")
+        else:
+            cfg["log_channel_id"] = log_ch.id
+            report.append(f"• Linked existing logs channel {log_ch.mention}")
+
+        # 2. Re-apply latest permissions & mobile thread-locks on all configured channels
+        refreshed = 0
+        for ctype, ch_id in cfg["channels"].items():
+            if ch_id:
+                ch = guild.get_channel(ch_id)
+                if ch:
+                    await apply_channel_rules(guild, cfg, ctype, ch)
+                    refreshed += 1
+        report.append(f"• Patched permissions & thread-locks on `{refreshed}` configured channel(s)")
+
+        # 3. Sync Bot role if configured
+        bot_role_id = cfg["roles"].get("bot")
+        if bot_role_id:
+            bot_role = guild.get_role(bot_role_id)
+            if bot_role:
+                synced = 0
+                for m in guild.members:
+                    if m.bot and bot_role not in m.roles:
+                        try:
+                            await m.add_roles(bot_role, reason="Ember Upgrade Bot Role Sync")
+                            synced += 1
+                        except discord.Forbidden:
+                            pass
+                report.append(f"• Synced `{bot_role.name}` role to `{synced}` bot(s)")
+        else:
+            report.append("• ⚠️ `Bot Role` not bound yet — run `/setrole` -> `Bot Role`")
+
+        # 4. Ensure Verification VC connection if configured
+        ver_vc_id = cfg["channels"].get("verification_vc")
+        if ver_vc_id:
+            ver_vc = guild.get_channel(ver_vc_id)
+            if isinstance(ver_vc, discord.VoiceChannel):
+                await self._connect_deafened(guild, ver_vc)
+                report.append(f"• Connected deafened to {ver_vc.mention}")
+        else:
+            report.append("• ⚠️ `Verification VC` not set yet — optional via `/setchannel`")
+
+        update_guild_config(guild.id, cfg)
+        log_event(guild.name, "UPGRADE", "Completed v2.1 server schema & permission upgrade", guild.id)
+
+        embed = discord.Embed(
+            title="🚀 Ember v2.1 Server Upgrade Complete",
+            description="\n".join(report),
+            color=discord.Color.green()
+        )
+        await interaction.followup.send(embed=embed)
 
 async def setup(bot: commands.Bot):
     bot.add_view(IntroButtonView())
