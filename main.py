@@ -1,5 +1,4 @@
-kimport os
-import asyncio
+import os
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -42,7 +41,6 @@ async def on_ready():
         activity=discord.Activity(type=discord.ActivityType.watching, name="Campfire Security 🔥")
     )
 
-# Cleanly suppress CheckFailure tracebacks when commands are blocked outside #ember-console
 @bot.tree.error
 async def on_app_command_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
     if isinstance(error, app_commands.CheckFailure):
@@ -51,7 +49,6 @@ async def on_app_command_error(interaction: discord.Interaction, error: app_comm
     guild_id = interaction.guild.id if interaction.guild else None
     log_event(guild_name, "CMD-ERROR", f"/{interaction.command.name if interaction.command else 'unknown'}: {error}", guild_id)
 
-# Bootstrap command: creates BOTH #ember-console and #ember-logs
 @bot.command(name="setupember")
 @commands.has_permissions(administrator=True)
 async def setup_ember(ctx: commands.Context):
@@ -72,7 +69,6 @@ async def setup_ember(ctx: commands.Context):
         if role.permissions.administrator:
             overwrites[role] = discord.PermissionOverwrite(view_channel=True, send_messages=True)
 
-    # 1. Create or fetch #ember-console
     console_ch = guild.get_channel(cfg["console_channel_id"]) if cfg.get("console_channel_id") else None
     if console_ch is None:
         console_ch = discord.utils.get(guild.text_channels, name="ember-console")
@@ -83,7 +79,6 @@ async def setup_ember(ctx: commands.Context):
             topic="🔥 Ember Zero-Trust Administrative CLI. Only slash commands work here."
         )
 
-    # 2. Create or fetch #ember-logs
     log_ch = guild.get_channel(cfg["log_channel_id"]) if cfg.get("log_channel_id") else None
     if log_ch is None:
         log_ch = discord.utils.get(guild.text_channels, name="ember-logs")

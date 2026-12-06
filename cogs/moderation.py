@@ -8,7 +8,6 @@ class ModerationCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    # 1. /mute (Timeout member)
     @app_commands.command(name="mute", description="Timeout a member for a specified number of minutes")
     @app_commands.describe(member="Target member to timeout", minutes="Duration in minutes (1 to 10080)", reason="Reason for timeout")
     @app_commands.check(is_console_channel)
@@ -26,7 +25,6 @@ class ModerationCog(commands.Cog):
         except discord.Forbidden:
             await interaction.followup.send("❌ Missing **Moderate Members** permission.")
 
-    # 2. /unmute (Remove timeout)
     @app_commands.command(name="unmute", description="Remove active timeout from a member")
     @app_commands.describe(member="Target member to unmute")
     @app_commands.check(is_console_channel)
@@ -39,7 +37,6 @@ class ModerationCog(commands.Cog):
         except discord.Forbidden:
             await interaction.followup.send("❌ Missing **Moderate Members** permission.")
 
-    # 3. /kick
     @app_commands.command(name="kick", description="Kick a member from the server")
     @app_commands.describe(member="Target member to kick", reason="Reason for kick")
     @app_commands.check(is_console_channel)
@@ -56,7 +53,6 @@ class ModerationCog(commands.Cog):
         except discord.Forbidden:
             await interaction.followup.send("❌ Missing **Kick Members** permission.")
 
-    # 4. /ban
     @app_commands.command(name="ban", description="Ban a member from the server")
     @app_commands.describe(member="Target member to ban", reason="Reason for ban")
     @app_commands.check(is_console_channel)
@@ -73,7 +69,6 @@ class ModerationCog(commands.Cog):
         except discord.Forbidden:
             await interaction.followup.send("❌ Missing **Ban Members** permission.")
 
-    # 5. /purge (Bulk delete messages in any channel)
     @app_commands.command(name="purge", description="Delete recent messages in a target channel")
     @app_commands.describe(channel="Channel to clean", amount="Number of messages to delete (1-100)")
     @app_commands.check(is_console_channel)

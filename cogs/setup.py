@@ -3,7 +3,6 @@ from discord import app_commands
 from discord.ext import commands, tasks
 from utils import get_guild_config, update_guild_config, is_console_channel, log_event
 
-# --- HELPER: CENTRALIZED CHANNEL PERMISSION APPLIER ---
 async def apply_channel_rules(guild: discord.Guild, cfg: dict, ctype: str, channel: discord.abc.GuildChannel):
     applicant_role = guild.get_role(cfg["roles"]["applicant"]) if cfg["roles"].get("applicant") else None
     verified_role = guild.get_role(cfg["roles"]["verified"]) if cfg["roles"].get("verified") else None
@@ -119,7 +118,6 @@ async def apply_channel_rules(guild: discord.Guild, cfg: dict, ctype: str, chann
         )
 
 
-# --- AESTHETIC INTRO FORM MODAL ---
 class IntroModal(discord.ui.Modal, title="🔥 Campfire Intro Card"):
     name_age = discord.ui.TextInput(
         label="Name, Nicknames & Age",
@@ -238,7 +236,6 @@ class IntroButtonView(discord.ui.View):
         await interaction.response.send_modal(IntroModal())
 
 
-# --- SERVER SETUP COG ---
 class ServerSetup(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -259,7 +256,6 @@ class ServerSetup(commands.Cog):
         except Exception as e:
             log_event(guild.name, "VC-ERROR", f"Failed to hold Verification VC: {e}", guild.id)
 
-    # 24/7 Verification VC Keep-Alive Loop
     @tasks.loop(seconds=30)
     async def maintain_verification_vc(self):
         for guild in self.bot.guilds:
@@ -275,7 +271,6 @@ class ServerSetup(commands.Cog):
     async def before_vc_loop(self):
         await self.bot.wait_until_ready()
 
-    # Auto-assign Applicant (humans) OR Bot role (bots) on join
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member):
         cfg = get_guild_config(member.guild.id)
@@ -302,7 +297,6 @@ class ServerSetup(commands.Cog):
                 except discord.Forbidden:
                     log_event(member.guild.name, "ERROR", f"Missing permission to assign '{role.name}' to {member}", member.guild.id)
 
-    # Enforce Only-Media Channel Filter
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
         if message.author.bot or message.guild is None:
@@ -323,7 +317,6 @@ class ServerSetup(commands.Cog):
                 except discord.Forbidden:
                     pass
 
-    # 1. /setrole (Applicant / Verified / Bot)
     @app_commands.command(name="setrole", description="Configure core server roles (Applicant / Verified / Bot)")
     @app_commands.describe(role_type="Select which role slot to bind", role="Target Discord role")
     @app_commands.choices(role_type=[
@@ -338,7 +331,6 @@ class ServerSetup(commands.Cog):
         cfg["roles"][role_type.value] = role.id
         update_guild_config(interaction.guild.id, cfg)
 
-        # If Bot role was set, assign to existing bots & refresh Music VC permissions
         if role_type.value == "bot":
             assigned_count = 0
             for member in interaction.guild.members:
@@ -360,7 +352,6 @@ class ServerSetup(commands.Cog):
         log_event(interaction.guild.name, "SETUP", f"Set role '{role_type.value}' -> @{role.name}", interaction.guild.id)
         await interaction.followup.send(f"✅ Bound **{role_type.name}** to `{role.name}`.")
 
-    # 2. /setchannel (Unified 8-Channel Configurator)
     @app_commands.command(name="setchannel", description="Configure channel type & auto-apply security/voice restrictions")
     @app_commands.describe(channel_type="Select channel function", channel="Target text or voice channel")
     @app_commands.choices(channel_type=[
@@ -414,7 +405,6 @@ class ServerSetup(commands.Cog):
             f"✅ **{channel_type.name}** configured on {channel.mention} with automated permissions!"
         )
 
-    # 3. /vcmanager (Add/Remove Humans or Bots to Verification VC)
     @app_commands.command(name="vcmanager", description="Add or remove a human/bot manager in Verification VC")
     @app_commands.describe(action="Add or remove VC manager access", target="Human member or Bot (including Ember)")
     @app_commands.choices(action=[
@@ -452,7 +442,6 @@ class ServerSetup(commands.Cog):
             log_event(interaction.guild.name, "VC-MANAGER", f"Removed {target} from Verification VC managers", interaction.guild.id)
             await interaction.followup.send(f"🗑️ Removed {target.mention} from **Verification VC Managers**.")
 
-    # 4. /emberupgrade (Auto-migrate & patch legacy server setups to v2.1)
     @app_commands.command(name="emberupgrade", description="Upgrade an existing server setup with latest v2.1 channels, thread locks & permissions")
     @app_commands.check(is_console_channel)
     async def ember_upgrade(self, interaction: discord.Interaction):
@@ -461,7 +450,6 @@ class ServerSetup(commands.Cog):
         cfg = get_guild_config(guild.id)
         report = []
 
-        # 1. Create #ember-logs if missing on legacy server
         log_ch = guild.get_channel(cfg["log_channel_id"]) if cfg.get("log_channel_id") else None
         if log_ch is None:
             log_ch = discord.utils.get(guild.text_channels, name="ember-logs")
@@ -490,7 +478,6 @@ class ServerSetup(commands.Cog):
             cfg["log_channel_id"] = log_ch.id
             report.append(f"• Linked existing logs channel {log_ch.mention}")
 
-        # 2. Re-apply latest permissions & mobile thread-locks on all configured channels
         refreshed = 0
         for ctype, ch_id in cfg["channels"].items():
             if ch_id:
@@ -500,7 +487,6 @@ class ServerSetup(commands.Cog):
                     refreshed += 1
         report.append(f"• Patched permissions & thread-locks on `{refreshed}` configured channel(s)")
 
-        # 3. Sync Bot role if configured
         bot_role_id = cfg["roles"].get("bot")
         if bot_role_id:
             bot_role = guild.get_role(bot_role_id)
@@ -517,7 +503,6 @@ class ServerSetup(commands.Cog):
         else:
             report.append("• ⚠️ `Bot Role` not bound yet — run `/setrole` -> `Bot Role`")
 
-        # 4. Ensure Verification VC connection if configured
         ver_vc_id = cfg["channels"].get("verification_vc")
         if ver_vc_id:
             ver_vc = guild.get_channel(ver_vc_id)

@@ -1,9 +1,9 @@
+import asyncio
 import discord
 from discord import app_commands
 from discord.ext import commands
 from utils import get_guild_config, update_guild_config, is_console_channel, log_event
 
-# --- PERSISTENT TICKET CONTROL VIEW (Inside Private Ticket Channel) ---
 class TicketControlView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
@@ -18,7 +18,6 @@ class TicketControlView(discord.ui.View):
         guild = interaction.guild
         cfg = get_guild_config(guild.id)
 
-        # Find applicant ID mapped to this ticket channel
         applicant_id = None
         for uid, ch_id in list(cfg["active_tickets"].items()):
             if ch_id == interaction.channel.id:
@@ -29,8 +28,8 @@ class TicketControlView(discord.ui.View):
         update_guild_config(guild.id, cfg)
 
         if not applicant_id:
-            await interaction.followup.send("⚠️ Could not locate applicant record for this ticket. Closing channel in 5 seconds...")
-            await discord.utils.sleep_until(discord.utils.utcnow())
+            await interaction.followup.send("⚠️ Could not locate applicant record for this ticket. Closing channel...")
+            await asyncio.sleep(3)
             await interaction.channel.delete(reason="Ember Ticket Closed (No Applicant Found)")
             return
 
@@ -50,7 +49,6 @@ class TicketControlView(discord.ui.View):
                 return
 
         await interaction.followup.send(f"🎉 Approved by {interaction.user.mention}! Closing ticket in 4 seconds...")
-        import asyncio
         await asyncio.sleep(4)
         try:
             await interaction.channel.delete(reason="Ember Verification Approved")
@@ -75,7 +73,6 @@ class TicketControlView(discord.ui.View):
 
         log_event(guild.name, "TICKET", f"Closed #{interaction.channel.name} without approval (by {interaction.user})", guild.id)
         await interaction.followup.send("🔒 Closing ticket in 3 seconds...")
-        import asyncio
         await asyncio.sleep(3)
         try:
             await interaction.channel.delete(reason="Ember Ticket Closed by Staff")
@@ -83,7 +80,6 @@ class TicketControlView(discord.ui.View):
             pass
 
 
-# --- PERSISTENT SAY HI BUTTON VIEW (Inside #verification) ---
 class VerificationPanelView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
@@ -141,7 +137,6 @@ class VerificationPanelView(discord.ui.View):
         await interaction.followup.send(f"✅ Ticket created: {ticket_ch.mention}", ephemeral=True)
 
 
-# --- VERIFICATION COG ---
 class VerificationCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot

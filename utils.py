@@ -46,7 +46,6 @@ def save_all_configs(data: dict) -> None:
         json.dump(data, f, indent=4)
 
 def ensure_schema(cfg: dict) -> dict:
-    """Safely backfills any new v2.1 keys into older server configs without overwriting existing IDs."""
     for key, default_val in DEFAULT_GUILD_CONFIG.items():
         if key not in cfg:
             cfg[key] = json.loads(json.dumps(default_val))
@@ -63,8 +62,7 @@ def get_guild_config(guild_id: int) -> dict:
         data[gid] = json.loads(json.dumps(DEFAULT_GUILD_CONFIG))
         save_all_configs(data)
     else:
-        updated = ensure_schema(data[gid])
-        data[gid] = updated
+        data[gid] = ensure_schema(data[gid])
     return data[gid]
 
 def update_guild_config(guild_id: int, new_config: dict) -> None:
@@ -72,7 +70,6 @@ def update_guild_config(guild_id: int, new_config: dict) -> None:
     data[str(guild_id)] = ensure_schema(new_config)
     save_all_configs(data)
 
-# --- LIVE TERMINAL + DISCORD LOG ROUTER ---
 _BOT_INSTANCE = None
 
 def register_bot_for_logs(bot) -> None:
@@ -114,7 +111,6 @@ def log_event(guild_name: str, category: str, message: str, guild_id: int = None
         except RuntimeError:
             pass
 
-# --- CONSOLE RESTRICTION CHECK ---
 async def is_console_channel(interaction) -> bool:
     if interaction.guild is None:
         return False
