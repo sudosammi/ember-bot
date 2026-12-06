@@ -136,22 +136,23 @@ def build_dashboard_embed(guild: discord.Guild, cfg: dict) -> discord.Embed:
     else:
         vc_status = "⚪ Not Selected"
 
+    r = cfg["roles"]
     roles_txt = (
-        f"• **Applicant:** {f'<@&{cfg[\"roles\"][\"applicant\"]}>' if cfg['roles'].get('applicant') else '❌ Unset'}\n"
-        f"• **Verified:** {f'<@&{cfg[\"roles\"][\"verified\"]}>' if cfg['roles'].get('verified') else '❌ Unset'}\n"
-        f"• **Bot Role:** {f'<@&{cfg[\"roles\"][\"bot\"]}>' if cfg['roles'].get('bot') else '❌ Unset'}"
+        f"• **Applicant:** {'<@&' + str(r['applicant']) + '>' if r.get('applicant') else '❌ Unset'}\n"
+        f"• **Verified:** {'<@&' + str(r['verified']) + '>' if r.get('verified') else '❌ Unset'}\n"
+        f"• **Bot Role:** {'<@&' + str(r['bot']) + '>' if r.get('bot') else '❌ Unset'}"
     )
 
     ch = cfg["channels"]
     channels_txt = (
-        f"• **Verification:** {f'<#{ch[\"verification\"]}>' if ch.get('verification') else '—'}\n"
-        f"• **Verification VC:** {f'<#{ch[\"verification_vc\"]}>' if ch.get('verification_vc') else '—'}\n"
-        f"• **Music VC:** {f'<#{ch[\"music_vc\"]}>' if ch.get('music_vc') else '—'}\n"
-        f"• **General:** {f'<#{ch[\"general\"]}>' if ch.get('general') else '—'}\n"
-        f"• **Only Media:** {f'<#{ch[\"only_media\"]}>' if ch.get('only_media') else '—'}\n"
-        f"• **Intro:** {f'<#{ch[\"intro\"]}>' if ch.get('intro') else '—'}\n"
-        f"• **Information:** {f'<#{ch[\"information\"]}>' if ch.get('information') else '—'}\n"
-        f"• **Rules:** {f'<#{ch[\"rules\"]}>' if ch.get('rules') else '—'}"
+        f"• **Verification:** {'<#' + str(ch['verification']) + '>' if ch.get('verification') else '—'}\n"
+        f"• **Verification VC:** {'<#' + str(ch['verification_vc']) + '>' if ch.get('verification_vc') else '—'}\n"
+        f"• **Music VC:** {'<#' + str(ch['music_vc']) + '>' if ch.get('music_vc') else '—'}\n"
+        f"• **General:** {'<#' + str(ch['general']) + '>' if ch.get('general') else '—'}\n"
+        f"• **Only Media:** {'<#' + str(ch['only_media']) + '>' if ch.get('only_media') else '—'}\n"
+        f"• **Intro:** {'<#' + str(ch['intro']) + '>' if ch.get('intro') else '—'}\n"
+        f"• **Information:** {'<#' + str(ch['information']) + '>' if ch.get('information') else '—'}\n"
+        f"• **Rules:** {'<#' + str(ch['rules']) + '>' if ch.get('rules') else '—'}"
     )
 
     managers = cfg.get("vc_managers", [])
