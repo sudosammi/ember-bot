@@ -5,9 +5,20 @@ from datetime import datetime
 
 CONFIG_FILE = "config.json"
 
+# --- UPDATE THESE TWO WHENEVER YOU PUSH A NEW BOT VERSION ---
+BOT_VERSION = "v3.0"
+RELEASE_NOTES = (
+    "• **Full GUI Control Center:** Zero `/` slash commands! Configure all roles, channels, and VC managers directly using interactive dropdowns & buttons inside `#ember-console`.\n"
+    "• **Interactive Moderation Form:** Use the `🔨 Moderation` button on the dashboard to Mute, Unmute, Kick, Ban, or Purge via a clean pop-up modal.\n"
+    "• **24/7 Deafened Verification VC:** Select `Verification VC` from the Channel dropdown to auto-connect Ember in deafened mode with smooth voice permissions.\n"
+    "• **Auto-Update Notifier:** Every connected server automatically receives release notes inside `#ember-console` whenever Ember upgrades."
+)
+
 DEFAULT_GUILD_CONFIG = {
     "console_channel_id": None,
     "log_channel_id": None,
+    "dashboard_msg_id": None,
+    "last_notified_version": None,
     "roles": {
         "applicant": None,
         "verified": None,
@@ -110,25 +121,3 @@ def log_event(guild_name: str, category: str, message: str, guild_id: int = None
             loop.create_task(_push_discord_log(target_gid, category, message, ts))
         except RuntimeError:
             pass
-
-async def is_console_channel(interaction) -> bool:
-    if interaction.guild is None:
-        return False
-    cfg = get_guild_config(interaction.guild.id)
-    console_id = cfg.get("console_channel_id")
-
-    if not console_id:
-        await interaction.response.send_message(
-            "⚠️ Ember console is not initialized yet. An administrator must run `.setupember` first.",
-            ephemeral=True
-        )
-        return False
-
-    if interaction.channel_id != console_id:
-        await interaction.response.send_message(
-            f"🔒 **Access Denied:** Ember commands can only be executed inside <#{console_id}>.",
-            ephemeral=True
-        )
-        return False
-
-    return True

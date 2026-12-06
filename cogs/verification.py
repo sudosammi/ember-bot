@@ -1,8 +1,7 @@
 import asyncio
 import discord
-from discord import app_commands
 from discord.ext import commands
-from utils import get_guild_config, update_guild_config, is_console_channel, log_event
+from utils import get_guild_config, update_guild_config, log_event
 
 class TicketControlView(discord.ui.View):
     def __init__(self):
@@ -47,7 +46,6 @@ class TicketControlView(discord.ui.View):
                 if verified_role:
                     await member.add_roles(verified_role, reason="Ember Verification Approved")
 
-                # Disconnect newly verified member from Verification VC if still inside
                 ver_vc_id = cfg["channels"].get("verification_vc")
                 if ver_vc_id and member.voice and member.voice.channel and member.voice.channel.id == ver_vc_id:
                     try:
@@ -59,6 +57,10 @@ class TicketControlView(discord.ui.View):
             except discord.Forbidden:
                 await interaction.followup.send("❌ Missing role hierarchy permissions to swap roles! Move Ember's role higher.")
                 return
+
+        setup_cog = interaction.client.get_cog("ServerSetup")
+        if setup_cog:
+            await setup_cog.refresh_dashboard(guild)
 
         await interaction.followup.send(f"🎉 Approved by {interaction.user.mention}! Closing ticket in 4 seconds...")
         await asyncio.sleep(4)
@@ -82,6 +84,10 @@ class TicketControlView(discord.ui.View):
                 del cfg["active_tickets"][uid]
                 break
         update_guild_config(guild.id, cfg)
+
+        setup_cog = interaction.client.get_cog("ServerSetup")
+        if setup_cog:
+            await setup_cog.refresh_dashboard(guild)
 
         log_event(guild.name, "TICKET", f"Closed #{interaction.channel.name} without approval (by {interaction.user})", guild.id)
         await interaction.followup.send("🔒 Closing ticket in 3 seconds...")
@@ -159,6 +165,10 @@ class VerificationPanelView(discord.ui.View):
         )
         await ticket_ch.send(content=user.mention, embed=embed, view=TicketControlView())
 
+        setup_cog = interaction.client.get_cog("ServerSetup")
+        if setup_cog:
+            await setup_cog.refresh_dashboard(guild)
+
         log_event(guild.name, "TICKET", f"Opened #{ticket_ch.name} for {user}", guild.id)
         await interaction.followup.send(f"✅ Ticket created: {ticket_ch.mention}", ephemeral=True)
 
@@ -167,7 +177,6 @@ class VerificationCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    # Clean up config if a ticket channel is manually deleted by staff
     @commands.Cog.listener()
     async def on_guild_channel_delete(self, channel: discord.abc.GuildChannel):
         if not isinstance(channel, discord.TextChannel):
@@ -181,20 +190,17 @@ class VerificationCog(commands.Cog):
         if changed:
             update_guild_config(channel.guild.id, cfg)
 
-    @app_commands.command(name="setupverification", description="Deploy the 'Say Hi' ticket verification panel in the Verification channel")
-    @app_commands.check(is_console_channel)
-    async def setup_verification(self, interaction: discord.Interaction):
-        await interaction.response.defer()
+    async def deploy_panel_from_dashboard(self, interaction: discord.Interaction):
         cfg = get_guild_config(interaction.guild.id)
         ver_ch_id = cfg["channels"].get("verification")
 
         if not ver_ch_id:
-            await interaction.followup.send("❌ Set a `Verification Channel` first using `/setchannel`.")
+            await interaction.response.send_message("❌ Select a `Verification Channel` first from the Channel dropdown!", ephemeral=True)
             return
 
         ver_ch = interaction.guild.get_channel(ver_ch_id)
         if not isinstance(ver_ch, discord.TextChannel):
-            await interaction.followup.send("❌ Configured Verification channel no longer exists.")
+            await interaction.response.send_message("❌ Configured Verification channel no longer exists.", ephemeral=True)
             return
 
         old_panel_id = cfg.get("verify_panel_msg_id")
@@ -217,8 +223,8 @@ class VerificationCog(commands.Cog):
         cfg["verify_panel_msg_id"] = panel_msg.id
         update_guild_config(interaction.guild.id, cfg)
 
-        log_event(interaction.guild.name, "SETUP", f"Deployed verification panel in #{ver_ch.name}", interaction.guild.id)
-        await interaction.followup.send(f"✅ Verification panel deployed in {ver_ch.mention}!")
+        log_event(interaction.guild.name, "GUI-SETUP", f"Deployed verification panel in #{ver_ch.name}", interaction.guild.id)
+        await interaction.response.send_message(f"✅ Verification panel deployed in {ver_ch.mention}!", ephemeral=True)
 
 async def setup(bot: commands.Bot):
     bot.add_view(VerificationPanelView())
