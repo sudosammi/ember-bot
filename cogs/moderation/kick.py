@@ -7,7 +7,7 @@ class KickCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @commands.hybrid_command(name="kick")
+    @commands.hybrid_command(name="kick", description="Kick a member from the server")
     @ember_perm("kick")
     async def kick_member(self, ctx: commands.Context, member: discord.Member, *, reason: str = "No reason provided"):
         err = check_target_immunity(ctx, member, "kick")
@@ -18,9 +18,9 @@ class KickCog(commands.Cog):
         try:
             await member.kick(reason=f"By {ctx.author}: {reason}")
             log_event(ctx.guild.name, "MOD-KICK", f"Kicked {member} ({reason}) [by {ctx.author}]", ctx.guild.id)
-            await ctx.send(f"👢 Kicked **{member}**.\n**Reason:** {reason}")
+            await ctx.send(f"👢 User **{member.name}** kicked successfully.")
         except discord.Forbidden:
-            await ctx.send("❌ Missing **Kick Members** permission.")
+            await ctx.send("❌ Missing Kick Members permission.")
 
 async def setup(bot: commands.Bot):
     await bot.add_cog(KickCog(bot))

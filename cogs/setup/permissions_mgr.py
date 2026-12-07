@@ -22,7 +22,7 @@ class PermissionsMgrCog(commands.Cog):
     async def perm_access(self, ctx: commands.Context, cmd_name: str, role: discord.Role):
         cmd_key = cmd_name.lower().lstrip("?/")
         if cmd_key not in VALID_COMMANDS:
-            await ctx.send(f"❌ Unknown command `{cmd_key}`. Check `?embermanual` for valid command names.")
+            await ctx.send(f"❌ Unknown command `{cmd_key}`.")
             return
 
         cfg = get_guild_config(ctx.guild.id)
@@ -32,7 +32,7 @@ class PermissionsMgrCog(commands.Cog):
             update_guild_config(ctx.guild.id, cfg)
 
         log_event(ctx.guild.name, "PERM-ACCESS", f"Granted {cmd_key} to @{role.name} [by {ctx.author}]", ctx.guild.id)
-        await ctx.send(f"✅ Granted {role.mention} access to **`{cmd_key}`** (`?` and `/`).")
+        await ctx.send(f"✅ Command `{cmd_key}` access granted to **{role.name}**.")
 
     @commands.hybrid_command(name="permrevoke", description="[Owner] Revoke a role's access to an Ember command")
     @ember_perm("permrevoke", admin_only=True, console_only=True)
@@ -45,7 +45,7 @@ class PermissionsMgrCog(commands.Cog):
             update_guild_config(ctx.guild.id, cfg)
 
         log_event(ctx.guild.name, "PERM-REVOKE", f"Revoked {cmd_key} from @{role.name} [by {ctx.author}]", ctx.guild.id)
-        await ctx.send(f"🗑️ Revoked {role.mention}'s access to **`{cmd_key}`**.")
+        await ctx.send(f"🗑️ Command `{cmd_key}` access revoked from **{role.name}**.")
 
     @commands.hybrid_command(name="permlist", description="[Owner] View all whitelisted command roles")
     @ember_perm("permlist", admin_only=True, console_only=True)
@@ -59,40 +59,40 @@ class PermissionsMgrCog(commands.Cog):
                 lines.append(f"• **`{cmd_key}`:** {mentions}")
 
         embed = discord.Embed(
-            title="🔐 Command Whitelist (`?permaccess` / `/permaccess`)",
+            title="🔐 Command Whitelist",
             description="\n".join(lines) if lines else "No custom role whitelists set yet (Owner Only).",
             color=discord.Color.orange()
         )
         await ctx.send(embed=embed)
 
-    async def _add_shield(self, ctx: commands.Context, shield_type: str, member: discord.Member, label: str):
+    async def _add_shield(self, ctx: commands.Context, shield_type: str, member: discord.Member, msg_text: str):
         cfg = get_guild_config(ctx.guild.id)
         lst = cfg.setdefault("immunity", {}).setdefault(shield_type, [])
         if member.id not in lst:
             lst.append(member.id)
             update_guild_config(ctx.guild.id, cfg)
-        log_event(ctx.guild.name, "SHIELD", f"Added {label} for {member} [by {ctx.author}]", ctx.guild.id)
-        await ctx.send(f"🛡️ Added **{label}** to {member.mention}.")
+        log_event(ctx.guild.name, "SHIELD", f"{msg_text} ({member}) [by {ctx.author}]", ctx.guild.id)
+        await ctx.send(f"🛡️ {msg_text}")
 
     @commands.hybrid_command(name="banwl", description="[Owner] Protect a user from being banned by mods")
     @ember_perm("banwl", admin_only=True, console_only=True)
     async def ban_wl(self, ctx: commands.Context, member: discord.Member):
-        await self._add_shield(ctx, "ban", member, "Ban Immunity (banwl)")
+        await self._add_shield(ctx, "ban", member, "User ban whitelisted successfully.")
 
     @commands.hybrid_command(name="mutewl", description="[Owner] Protect a user from being muted by mods")
     @ember_perm("mutewl", admin_only=True, console_only=True)
     async def mute_wl(self, ctx: commands.Context, member: discord.Member):
-        await self._add_shield(ctx, "mute", member, "Mute Immunity (mutewl)")
+        await self._add_shield(ctx, "mute", member, "User mute whitelisted successfully.")
 
     @commands.hybrid_command(name="kickwl", description="[Owner] Protect a user from being kicked by mods")
     @ember_perm("kickwl", admin_only=True, console_only=True)
     async def kick_wl(self, ctx: commands.Context, member: discord.Member):
-        await self._add_shield(ctx, "kick", member, "Kick Immunity (kickwl)")
+        await self._add_shield(ctx, "kick", member, "User kick whitelisted successfully.")
 
     @commands.hybrid_command(name="modwl", aliases=["modbypass"], description="[Owner] Full moderation bypass shield for a user")
     @ember_perm("modwl", admin_only=True, console_only=True)
     async def mod_wl(self, ctx: commands.Context, member: discord.Member):
-        await self._add_shield(ctx, "mod", member, "Full Mod Bypass (modwl)")
+        await self._add_shield(ctx, "mod", member, "User mod whitelisted successfully.")
 
     @commands.hybrid_command(name="unmodwl", description="[Owner] Remove all immunity shields from a user")
     @ember_perm("unmodwl", admin_only=True, console_only=True)
@@ -104,7 +104,7 @@ class PermissionsMgrCog(commands.Cog):
                 imm[k].remove(member.id)
         update_guild_config(ctx.guild.id, cfg)
         log_event(ctx.guild.name, "SHIELD", f"Removed all shields from {member} [by {ctx.author}]", ctx.guild.id)
-        await ctx.send(f"🗑️ Removed all moderation immunity shields from {member.mention}.")
+        await ctx.send("🗑️ User removed from all moderation whitelists.")
 
 async def setup(bot: commands.Bot):
     await bot.add_cog(PermissionsMgrCog(bot))

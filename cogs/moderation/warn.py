@@ -9,7 +9,7 @@ class WarnCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @commands.hybrid_command(name="warn")
+    @commands.hybrid_command(name="warn", description="Warn a member")
     @ember_perm("warn")
     async def warn_member(self, ctx: commands.Context, member: discord.Member, *, reason: str = "No reason provided"):
         err = check_target_immunity(ctx, member, "warn")
@@ -27,19 +27,19 @@ class WarnCog(commands.Cog):
         update_guild_config(ctx.guild.id, cfg)
 
         log_event(ctx.guild.name, "MOD-WARN", f"Warned {member} (#{len(user_warns)}): {reason} [by {ctx.author}]", ctx.guild.id)
-        await ctx.send(f"⚠️ Warned {member.mention} (Total Warnings: **{len(user_warns)}**).\n**Reason:** {reason}")
+        await ctx.send(f"⚠️ User **{member.name}** warned (Total: {len(user_warns)}).")
 
-    @commands.hybrid_command(name="warnings")
+    @commands.hybrid_command(name="warnings", description="View warnings of a member")
     @ember_perm("warnings")
     async def view_warnings(self, ctx: commands.Context, member: discord.Member):
         cfg = get_guild_config(ctx.guild.id)
         user_warns = cfg.get("warnings", {}).get(str(member.id), [])
         if not user_warns:
-            await ctx.send(f"✅ {member.mention} has **0** warnings.")
+            await ctx.send(f"✅ User **{member.name}** has 0 warnings.")
             return
 
         lines = [f"`#{i}` `[{w['time']}]` **{w['reason']}** *(by {w['by']})*" for i, w in enumerate(user_warns, 1)]
-        embed = discord.Embed(title=f"⚠️ Warnings for {member.display_name}", description="\n".join(lines), color=discord.Color.orange())
+        embed = discord.Embed(title=f"⚠️ Warnings — {member.name}", description="\n".join(lines), color=discord.Color.orange())
         await ctx.send(embed=embed)
 
 async def setup(bot: commands.Bot):
