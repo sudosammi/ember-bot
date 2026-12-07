@@ -1,6 +1,6 @@
 import discord
 from discord.ext import commands
-from core.checks import ember_perm, is_admin
+from core.checks import ember_perm, is_owner
 from core.logger import log_event
 
 class PurgeCog(commands.Cog):
@@ -13,7 +13,7 @@ class PurgeCog(commands.Cog):
         target_ch = channel or ctx.channel
 
         if amount.lower() == "all":
-            if not is_admin(ctx.author):
+            if not is_owner(ctx.author):
                 return
             pos = target_ch.position
             cloned = await target_ch.clone(reason=f"Purge all executed by {ctx.author}")

@@ -4,7 +4,7 @@ import discord
 from discord.ext import commands
 from dotenv import load_dotenv
 from core.database import get_guild_config, update_guild_config, reset_guild_config
-from core.checks import is_admin
+from core.checks import is_owner
 from core.logger import log_event, register_bot_for_logs
 
 load_dotenv()
@@ -115,7 +115,7 @@ async def _ensure_admin_channels(guild: discord.Guild, cfg: dict):
 
 @bot.command(name="setupember")
 async def setup_ember(ctx: commands.Context):
-    if ctx.guild is None or not isinstance(ctx.author, discord.Member) or not is_admin(ctx.author):
+    if ctx.guild is None or not isinstance(ctx.author, discord.Member) or not is_owner(ctx.author):
         return
 
     guild = ctx.guild
@@ -142,7 +142,7 @@ async def setup_ember(ctx: commands.Context):
 
 @bot.command(name="emberupgrade")
 async def ember_upgrade(ctx: commands.Context):
-    if ctx.guild is None or not isinstance(ctx.author, discord.Member) or not is_admin(ctx.author):
+    if ctx.guild is None or not isinstance(ctx.author, discord.Member) or not is_owner(ctx.author):
         return
 
     guild = ctx.guild
@@ -169,7 +169,7 @@ _ACTIVE_RESETS = set()
 
 @bot.command(name="reset")
 async def factory_reset(ctx: commands.Context):
-    if ctx.guild is None or not isinstance(ctx.author, discord.Member) or not is_admin(ctx.author):
+    if ctx.guild is None or not isinstance(ctx.author, discord.Member) or not is_owner(ctx.author):
         return
 
     guild = ctx.guild

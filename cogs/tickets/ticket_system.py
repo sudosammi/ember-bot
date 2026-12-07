@@ -4,7 +4,7 @@ from datetime import datetime
 import discord
 from discord.ext import commands
 from core.database import get_guild_config, update_guild_config
-from core.checks import ember_perm, is_admin
+from core.checks import ember_perm, is_owner
 from core.logger import log_event
 
 # --- INSIDE-TICKET DYNAMIC ACTION HANDLER ---
@@ -151,7 +151,7 @@ class TicketSystemCog(commands.Cog):
 
         allowed_rids = tdata.get("action_role_ids", [])
         user_rids = {r.id for r in interaction.user.roles}
-        can_click = is_admin(interaction.user) or any(rid in user_rids for rid in allowed_rids)
+        can_click = is_owner(interaction.user) or any(rid in user_rids for rid in allowed_rids)
 
         if not can_click:
             await interaction.response.send_message("🔒 You do not have permission to click ticket action buttons.", ephemeral=True)
