@@ -59,7 +59,7 @@ class EditPublicPanelModal(discord.ui.Modal, title="📝 Edit Public Panel & But
     panel_title = discord.ui.TextInput(label="Public Embed Title", max_length=100, required=True)
     panel_desc = discord.ui.TextInput(label="Public Embed Message", style=discord.TextStyle.paragraph, max_length=1000, required=True)
     button_label = discord.ui.TextInput(label="Button Label (e.g. 👋 Say Hi to Verify)", max_length=80, required=True)
-    channel_prefix = discord.ui.TextInput(label="Ticket Channel Name Prefix (e.g. verification)", max_length=30, required=True)
+    channel_prefix = discord.ui.TextInput(label="Ticket Channel Prefix (e.g. verification)", max_length=30, required=True)
 
     def __init__(self, panel_key: str, panel: dict):
         super().__init__()
