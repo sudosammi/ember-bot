@@ -48,7 +48,7 @@ class VoiceKeeperCog(commands.Cog):
         await self.bot.wait_until_ready()
 
     @commands.command(name="setvc")
-    @ember_perm("setvc")
+    @ember_perm("setvc", console_only=True)
     async def set_vc(self, ctx: commands.Context, vc: discord.VoiceChannel | None = None):
         cfg = get_guild_config(ctx.guild.id)
         if vc is None:
@@ -67,7 +67,7 @@ class VoiceKeeperCog(commands.Cog):
         await ctx.send(f"🔊 Ember is now holding {vc.mention} 24/7 (Deafened).")
 
     @commands.command(name="vcmanager")
-    @ember_perm("vcmanager")
+    @ember_perm("vcmanager", console_only=True)
     async def vc_manager(self, ctx: commands.Context, target: discord.Member):
         cfg = get_guild_config(ctx.guild.id)
         vc_id = cfg.get("verification_vc_id")

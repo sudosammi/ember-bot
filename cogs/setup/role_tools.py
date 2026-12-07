@@ -9,7 +9,7 @@ class RoleToolsCog(commands.Cog):
         self.bot = bot
 
     @commands.command(name="autorole")
-    @ember_perm("autorole")
+    @ember_perm("autorole", console_only=True)
     async def auto_role(self, ctx: commands.Context, target_type: str, role: discord.Role):
         ttype = target_type.lower()
         if ttype not in ("human", "bot"):

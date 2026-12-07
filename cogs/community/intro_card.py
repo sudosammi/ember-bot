@@ -124,7 +124,7 @@ class IntroCardCog(commands.Cog):
         self.bot = bot
 
     @commands.command(name="setupintro")
-    @ember_perm("setupintro")
+    @ember_perm("setupintro", console_only=True)
     async def setup_intro(self, ctx: commands.Context, channel: discord.TextChannel):
         cfg = get_guild_config(ctx.guild.id)
         old_sticky_id = cfg.get("intro_sticky_msg_id")

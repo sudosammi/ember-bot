@@ -18,7 +18,7 @@ class PermissionsMgrCog(commands.Cog):
         self.bot = bot
 
     @commands.command(name="permaccess")
-    @ember_perm("permaccess", admin_only=True)
+    @ember_perm("permaccess", admin_only=True, console_only=True)
     async def perm_access(self, ctx: commands.Context, cmd_name: str, role: discord.Role):
         cmd_key = cmd_name.lower().lstrip("?")
         if cmd_key not in VALID_COMMANDS:
@@ -35,7 +35,7 @@ class PermissionsMgrCog(commands.Cog):
         await ctx.send(f"✅ Granted {role.mention} access to **`?{cmd_key}`**.")
 
     @commands.command(name="permrevoke")
-    @ember_perm("permrevoke", admin_only=True)
+    @ember_perm("permrevoke", admin_only=True, console_only=True)
     async def perm_revoke(self, ctx: commands.Context, cmd_name: str, role: discord.Role):
         cmd_key = cmd_name.lower().lstrip("?")
         cfg = get_guild_config(ctx.guild.id)
@@ -48,7 +48,7 @@ class PermissionsMgrCog(commands.Cog):
         await ctx.send(f"🗑️ Revoked {role.mention}'s access to **`?{cmd_key}`**.")
 
     @commands.command(name="permlist")
-    @ember_perm("permlist", admin_only=True)
+    @ember_perm("permlist", admin_only=True, console_only=True)
     async def perm_list(self, ctx: commands.Context):
         cfg = get_guild_config(ctx.guild.id)
         wl = cfg.get("cmd_whitelist", {})
@@ -76,27 +76,27 @@ class PermissionsMgrCog(commands.Cog):
         await ctx.send(f"🛡️ Added **{label}** to {member.mention}.")
 
     @commands.command(name="banwl")
-    @ember_perm("banwl", admin_only=True)
+    @ember_perm("banwl", admin_only=True, console_only=True)
     async def ban_wl(self, ctx: commands.Context, member: discord.Member):
         await self._add_shield(ctx, "ban", member, "Ban Immunity (?banwl)")
 
     @commands.command(name="mutewl")
-    @ember_perm("mutewl", admin_only=True)
+    @ember_perm("mutewl", admin_only=True, console_only=True)
     async def mute_wl(self, ctx: commands.Context, member: discord.Member):
         await self._add_shield(ctx, "mute", member, "Mute Immunity (?mutewl)")
 
     @commands.command(name="kickwl")
-    @ember_perm("kickwl", admin_only=True)
+    @ember_perm("kickwl", admin_only=True, console_only=True)
     async def kick_wl(self, ctx: commands.Context, member: discord.Member):
         await self._add_shield(ctx, "kick", member, "Kick Immunity (?kickwl)")
 
     @commands.command(name="modwl", aliases=["modbypass"])
-    @ember_perm("modwl", admin_only=True)
+    @ember_perm("modwl", admin_only=True, console_only=True)
     async def mod_wl(self, ctx: commands.Context, member: discord.Member):
         await self._add_shield(ctx, "mod", member, "Full Mod Bypass (?modwl)")
 
     @commands.command(name="unmodwl")
-    @ember_perm("unmodwl", admin_only=True)
+    @ember_perm("unmodwl", admin_only=True, console_only=True)
     async def unmod_wl(self, ctx: commands.Context, member: discord.Member):
         cfg = get_guild_config(ctx.guild.id)
         imm = cfg.setdefault("immunity", {})

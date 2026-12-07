@@ -5,22 +5,22 @@ from core.database import get_guild_config
 def is_admin(member: discord.Member) -> bool:
     return member.id == member.guild.owner_id or member.guild_permissions.administrator
 
-def ember_perm(cmd_key: str, admin_only: bool = False):
+def ember_perm(cmd_key: str, admin_only: bool = False, console_only: bool = False):
     """
-    Silent check:
-    - Command must be run inside #ember-console
-    - Admins always pass
-    - Non-admins pass only if not admin_only AND one of their roles is in cmd_whitelist[cmd_key]
-    - Returns False silently so bot ignores unauthorized users completely
+    Silent permission & scope check:
+    - If console_only=True, command must be executed inside #ember-console.
+    - If console_only=False, Admins and whitelisted roles can run it in ANY channel.
+    - Unauthorized users are silently ignored (returns False).
     """
     async def predicate(ctx: commands.Context) -> bool:
         if ctx.guild is None or not isinstance(ctx.author, discord.Member):
             return False
 
         cfg = get_guild_config(ctx.guild.id)
-        console_id = cfg.get("console_channel_id")
-        if not console_id or ctx.channel.id != console_id:
-            return False
+        if console_only:
+            console_id = cfg.get("console_channel_id")
+            if not console_id or ctx.channel.id != console_id:
+                return False
 
         if is_admin(ctx.author):
             return True
@@ -35,7 +35,6 @@ def ember_perm(cmd_key: str, admin_only: bool = False):
     return commands.check(predicate)
 
 def check_target_immunity(ctx: commands.Context, target: discord.Member, action: str) -> str | None:
-    """Checks hierarchy + ?modwl + ?banwl / ?mutewl / ?kickwl shields."""
     if target.id == ctx.guild.owner_id:
         return "❌ Cannot moderate the server owner."
     if target.top_role >= ctx.guild.me.top_role:

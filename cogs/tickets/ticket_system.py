@@ -205,7 +205,7 @@ class TicketSystemCog(commands.Cog):
 
     # --- INTERACTIVE STEP-BY-STEP ?setticket WIZARD ---
     @commands.command(name="setticket")
-    @ember_perm("setticket")
+    @ember_perm("setticket", console_only=True)
     async def set_ticket_wizard(self, ctx: commands.Context):
         def check(m: discord.Message):
             return m.author.id == ctx.author.id and m.channel.id == ctx.channel.id
