@@ -11,24 +11,26 @@ class ChannelToolsCog(commands.Cog):
     @commands.hybrid_command(name="lock", aliases=["lockchannel"], description="Lock channel for @everyone & all roles below Ember")
     @ember_perm("lock", console_only=False)
     async def lock_channel(self, ctx: commands.Context, channel: discord.TextChannel | None = None):
+        if ctx.interaction:
+            await ctx.defer()
         target = channel or ctx.channel
         cfg = get_guild_config(ctx.guild.id)
         whitelisted_ids = set(cfg.get("channel_wl", {}).get(str(target.id), []))
         bot_top_role = ctx.guild.me.top_role
 
+        overwrites = dict(target.overwrites)
         for role in ctx.guild.roles:
             if role.id in whitelisted_ids:
                 continue
             if role.is_default() or role < bot_top_role:
-                ow = target.overwrites_for(role)
+                ow = overwrites.get(role, discord.PermissionOverwrite())
                 ow.send_messages = False
                 ow.create_public_threads = False
                 ow.create_private_threads = False
                 ow.send_messages_in_threads = False
-                try:
-                    await target.set_permissions(role, overwrite=ow, reason=f"Locked by {ctx.author}")
-                except discord.Forbidden:
-                    pass
+                overwrites[role] = ow
+
+        await target.edit(overwrites=overwrites, reason=f"Locked by {ctx.author}")
 
         if target.id not in cfg["locked_channels"]:
             cfg["locked_channels"].append(target.id)
@@ -40,24 +42,27 @@ class ChannelToolsCog(commands.Cog):
     @commands.hybrid_command(name="unlock", aliases=["unlockchannel"], description="Unlock channel for @everyone & roles below Ember")
     @ember_perm("unlock", console_only=False)
     async def unlock_channel(self, ctx: commands.Context, channel: discord.TextChannel | None = None):
+        if ctx.interaction:
+            await ctx.defer()
         target = channel or ctx.channel
         cfg = get_guild_config(ctx.guild.id)
         bot_top_role = ctx.guild.me.top_role
 
+        overwrites = dict(target.overwrites)
         for role in ctx.guild.roles:
             if role.is_default() or role < bot_top_role:
-                ow = target.overwrites_for(role)
-                ow.send_messages = None
-                ow.create_public_threads = None
-                ow.create_private_threads = None
-                ow.send_messages_in_threads = None
-                try:
+                if role in overwrites:
+                    ow = overwrites[role]
+                    ow.send_messages = None
+                    ow.create_public_threads = None
+                    ow.create_private_threads = None
+                    ow.send_messages_in_threads = None
                     if ow.is_empty():
-                        await target.set_permissions(role, overwrite=None, reason=f"Unlocked by {ctx.author}")
+                        del overwrites[role]
                     else:
-                        await target.set_permissions(role, overwrite=ow, reason=f"Unlocked by {ctx.author}")
-                except discord.Forbidden:
-                    pass
+                        overwrites[role] = ow
+
+        await target.edit(overwrites=overwrites, reason=f"Unlocked by {ctx.author}")
 
         if target.id in cfg["locked_channels"]:
             cfg["locked_channels"].remove(target.id)
@@ -73,22 +78,24 @@ class ChannelToolsCog(commands.Cog):
         if not isinstance(target_vc, discord.VoiceChannel):
             await ctx.send("❌ Mention a VC or join one first.")
             return
+        if ctx.interaction:
+            await ctx.defer()
 
         cfg = get_guild_config(ctx.guild.id)
         whitelisted_ids = set(cfg.get("channel_wl", {}).get(str(target_vc.id), []))
         bot_top_role = ctx.guild.me.top_role
 
+        overwrites = dict(target_vc.overwrites)
         for role in ctx.guild.roles:
             if role.id in whitelisted_ids:
                 continue
             if role.is_default() or role < bot_top_role:
-                ow = target_vc.overwrites_for(role)
+                ow = overwrites.get(role, discord.PermissionOverwrite())
                 ow.connect = False
                 ow.speak = False
-                try:
-                    await target_vc.set_permissions(role, overwrite=ow, reason=f"VC Locked by {ctx.author}")
-                except discord.Forbidden:
-                    pass
+                overwrites[role] = ow
+
+        await target_vc.edit(overwrites=overwrites, reason=f"VC Locked by {ctx.author}")
 
         if target_vc.id not in cfg["locked_vcs"]:
             cfg["locked_vcs"].append(target_vc.id)
@@ -104,22 +111,25 @@ class ChannelToolsCog(commands.Cog):
         if not isinstance(target_vc, discord.VoiceChannel):
             await ctx.send("❌ Mention a VC or join one first.")
             return
+        if ctx.interaction:
+            await ctx.defer()
 
         cfg = get_guild_config(ctx.guild.id)
         bot_top_role = ctx.guild.me.top_role
 
+        overwrites = dict(target_vc.overwrites)
         for role in ctx.guild.roles:
             if role.is_default() or role < bot_top_role:
-                ow = target_vc.overwrites_for(role)
-                ow.connect = None
-                ow.speak = None
-                try:
+                if role in overwrites:
+                    ow = overwrites[role]
+                    ow.connect = None
+                    ow.speak = None
                     if ow.is_empty():
-                        await target_vc.set_permissions(role, overwrite=None)
+                        del overwrites[role]
                     else:
-                        await target_vc.set_permissions(role, overwrite=ow)
-                except discord.Forbidden:
-                    pass
+                        overwrites[role] = ow
+
+        await target_vc.edit(overwrites=overwrites, reason=f"VC Unlocked by {ctx.author}")
 
         if target_vc.id in cfg["locked_vcs"]:
             cfg["locked_vcs"].remove(target_vc.id)
@@ -131,6 +141,8 @@ class ChannelToolsCog(commands.Cog):
     @commands.hybrid_command(name="wlchannel", description="Whitelist a role in a locked text or voice channel")
     @ember_perm("wlchannel", console_only=False)
     async def wl_channel(self, ctx: commands.Context, role: discord.Role, channel: discord.TextChannel | None = None, vc: discord.VoiceChannel | None = None):
+        if ctx.interaction:
+            await ctx.defer()
         target = vc or channel or ctx.channel
         cfg = get_guild_config(ctx.guild.id)
         wl_list = cfg.setdefault("channel_wl", {}).setdefault(str(target.id), [])
@@ -148,6 +160,8 @@ class ChannelToolsCog(commands.Cog):
     @commands.hybrid_command(name="unwlchannel", description="Remove a role's whitelist override from a channel or VC")
     @ember_perm("unwlchannel", console_only=False)
     async def unwl_channel(self, ctx: commands.Context, role: discord.Role, channel: discord.TextChannel | None = None, vc: discord.VoiceChannel | None = None):
+        if ctx.interaction:
+            await ctx.defer()
         target = vc or channel or ctx.channel
         cfg = get_guild_config(ctx.guild.id)
         wl_list = cfg.get("channel_wl", {}).get(str(target.id), [])
@@ -166,27 +180,33 @@ class ChannelToolsCog(commands.Cog):
         if not isinstance(target_vc, discord.VoiceChannel):
             await ctx.send("❌ Mention a VC or join one first.")
             return
+        if ctx.interaction:
+            await ctx.defer()
 
         cfg = get_guild_config(ctx.guild.id)
         whitelisted_ids = set(cfg.get("channel_wl", {}).get(str(target_vc.id), []))
         bot_top_role = ctx.guild.me.top_role
 
+        overwrites = dict(target_vc.overwrites)
         for role in ctx.guild.roles:
             if role.id in whitelisted_ids:
                 continue
             if role.is_default() or role < bot_top_role:
-                ow = target_vc.overwrites_for(role)
+                ow = overwrites.get(role, discord.PermissionOverwrite())
                 ow.connect = True
                 ow.speak = False
                 ow.use_voice_activation = False
-                try:
-                    await target_vc.set_permissions(role, overwrite=ow)
-                except discord.Forbidden:
-                    pass
+                overwrites[role] = ow
 
         for member in ctx.guild.members:
             if member.bot:
-                await target_vc.set_permissions(member, view_channel=True, connect=True, speak=True)
+                ow = overwrites.get(member, discord.PermissionOverwrite())
+                ow.view_channel = True
+                ow.connect = True
+                ow.speak = True
+                overwrites[member] = ow
+
+        await target_vc.edit(overwrites=overwrites, reason=f"Listen-only VC set by {ctx.author}")
 
         if target_vc.id not in cfg["listen_only_vcs"]:
             cfg["listen_only_vcs"].append(target_vc.id)
