@@ -9,6 +9,7 @@ class WarnCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="warn", description="Warn a member")
     @ember_perm("warn")
     async def warn_member(self, ctx: commands.Context, member: discord.Member, *, reason: str = "No reason provided"):
@@ -29,6 +30,7 @@ class WarnCog(commands.Cog):
         log_event(ctx.guild.name, "MOD-WARN", f"Warned {member} (#{len(user_warns)}): {reason} [by {ctx.author}]", ctx.guild.id)
         await ctx.send(f"⚠️ User **{member.name}** warned (Total: {len(user_warns)}).")
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="warnings", description="View warnings of a member")
     @ember_perm("warnings")
     async def view_warnings(self, ctx: commands.Context, member: discord.Member):

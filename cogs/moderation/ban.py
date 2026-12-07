@@ -7,6 +7,7 @@ class BanCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="ban", description="Ban a member from the server")
     @ember_perm("ban")
     async def ban_member(self, ctx: commands.Context, member: discord.Member, *, reason: str = "No reason provided"):
@@ -22,6 +23,7 @@ class BanCog(commands.Cog):
         except discord.Forbidden:
             await ctx.send("❌ Missing Ban Members permission.")
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="unban", description="Unban a user by ID, mention, or username")
     @ember_perm("unban")
     async def unban_member(self, ctx: commands.Context, target: str):

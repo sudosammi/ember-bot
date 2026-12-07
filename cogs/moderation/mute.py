@@ -8,6 +8,7 @@ class MuteCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="mute", description="Timeout a member for a specified number of minutes")
     @ember_perm("mute")
     async def mute_member(self, ctx: commands.Context, member: discord.Member, minutes: int, *, reason: str = "No reason provided"):
@@ -24,6 +25,7 @@ class MuteCog(commands.Cog):
         except discord.Forbidden:
             await ctx.send("❌ Missing Moderate Members permission.")
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="unmute", description="Remove active timeout from a member")
     @ember_perm("unmute")
     async def unmute_member(self, ctx: commands.Context, member: discord.Member):

@@ -7,22 +7,56 @@ class ManualStatusCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @commands.hybrid_command(name="embermanual", aliases=["embercmd"])
+    @discord.app_commands.default_permissions(administrator=True)
+    @commands.hybrid_command(name="serverinfo", aliases=["svrinfo"], description="View detailed server statistics and info")
+    @ember_perm("serverinfo", console_only=False)
+    async def server_info(self, ctx: commands.Context):
+        guild = ctx.guild
+        humans = sum(1 for m in guild.members if not m.bot)
+        bots = sum(1 for m in guild.members if m.bot)
+        online = sum(1 for m in guild.members if m.status != discord.Status.offline)
+        created_ts = int(guild.created_at.timestamp())
+
+        embed = discord.Embed(
+            title=f"🏰 {guild.name} — Server Info",
+            color=discord.Color.orange()
+        )
+        if guild.icon:
+            embed.set_thumbnail(url=guild.icon.url)
+
+        embed.add_field(
+            name="👑 Owner & ID",
+            value=f"• **Owner:** {guild.owner.mention if guild.owner else 'Unknown'}\n• **Server ID:** `{guild.id}`\n• **Created:** <t:{created_ts}:R>",
+            inline=False
+        )
+        embed.add_field(
+            name="👥 Members",
+            value=f"• **Total:** `{guild.member_count}`\n• **Humans:** `{humans}` | **Bots:** `{bots}`\n• **Online:** `{online}`",
+            inline=True
+        )
+        embed.add_field(
+            name="💬 Channels & Roles",
+            value=f"• **Text:** `{len(guild.text_channels)}` | **Voice:** `{len(guild.voice_channels)}`\n• **Roles:** `{len(guild.roles) - 1}`\n• **Boosts:** `Level {guild.premium_tier} ({guild.premium_subscription_count})`",
+            inline=True
+        )
+        await ctx.send(embed=embed)
+
+    @discord.app_commands.default_permissions(administrator=True)
+    @commands.hybrid_command(name="embermanual", aliases=["embercmd"], description="View all Ember commands and usage syntax")
     @ember_perm("embermanual", console_only=True)
     async def ember_manual(self, ctx: commands.Context):
         embed = discord.Embed(
-            title="📖 Ember v1.2.15 Command Manual (`?` Prefix)",
-            description="All commands run inside `#ember-console` only. Unauthorized users are silently ignored.",
+            title="📖 Ember v1.2.15 Command Manual (`?` & `/`)",
+            description="Bot replies auto-delete after 30s. Unauthorized users are silently ignored.",
             color=discord.Color.orange()
         )
         embed.add_field(
-            name="🔐 Admin Whitelists & Shields (Admin Only)",
+            name="🔐 Owner Whitelists & Shields (Owner Only)",
             value=(
-                "• `?permaccess <cmd> <@role>` — Grant role access to a command\n"
-                "• `?permrevoke <cmd> <@role>` — Revoke role access\n"
-                "• `?permlist` — View all role whitelists\n"
-                "• `?banwl @user` / `?mutewl @user` / `?kickwl @user` — Specific immunity\n"
-                "• `?modwl @user` — Full mod bypass shield (`?unmodwl` to remove)\n"
+                "• `?permaccess <cmd> <@role>` / `?permrevoke` / `?permlist`\n"
+                "• `?banwl @user` / `?mutewl @user` / `?kickwl @user`\n"
+                "• `?modwl @user` — Full mod bypass (`?unmodwl` to remove)\n"
+                "• `?wlticket @user` / `?unwlticket @user` — Ticket editor access\n"
                 "• `?reset` — 3-step `y/n` factory reset of all bot settings"
             ),
             inline=False
@@ -31,36 +65,38 @@ class ManualStatusCog(commands.Cog):
             name="🔨 Moderation",
             value=(
                 "• `?mute @user <mins> [reason]` / `?unmute @user`\n"
-                "• `?kick @user [reason]` / `?ban @user [reason]` / `?unban <id>`\n"
+                "• `?kick @user [reason]` / `?ban @user [reason]` / `?unban <id|name>`\n"
                 "• `?warn @user <reason>` / `?warnings @user`\n"
-                "• `?purge <1-100> [#channel]` / `?purge all [#channel]` *(Admin Only)*"
+                "• `?purge <1-100> [#ch]` / `?purge all [#ch]` *(Owner Only)*"
             ),
             inline=False
         )
         embed.add_field(
-            name="⚙️ Channels, Voice & Roles",
+            name="⚙️ Channels, Voice, Roles & Info",
             value=(
-                "• `?lockchannel #ch` / `?unlockchannel #ch`\n"
-                "• `?lockvc #vc` / `?unlockvc #vc` / `?setonlylistenvc #vc`\n"
-                "• `?wlchannel #ch @role` / `?unwlchannel #ch @role`\n"
-                "• `?mediachannel #ch` / `?slowmode #ch <sec>` / `?embed #ch`\n"
+                "• `?lock [#ch]` / `?unlock [#ch]` (locks all roles below Ember)\n"
+                "• `?lockvc [#vc]` / `?unlockvc [#vc]` / `?setonlylistenvc [#vc]`\n"
+                "• `?wlchannel @role [#ch]` / `?unwlchannel @role [#ch]`\n"
+                "• `?mediachannel [#ch]` / `?slowmode <sec> [#ch]` / `?embed #ch`\n"
                 "• `?autorole <human|bot> @role` / `?giverole` / `?removerole` / `?nick`\n"
-                "• `?setvc #vc` / `?vcmanager @user`"
+                "• `?setvc #vc` / `?vcmanager @user` | `?serverinfo` (`?svrinfo`)"
             ),
             inline=False
         )
         embed.add_field(
-            name="🎫 Custom Tickets & Community",
+            name="🎫 Editable Tickets & Community",
             value=(
-                "• `?setticket` — Interactive wizard (Custom buttons, messages, mentions & role swaps)\n"
-                "• `?tickethistory @user` — View full ticket audit log for a user\n"
-                "• `?setupintro #ch` — Deploy Intro Card button | `?emberstatus` — System health"
+                "• `?setticket [#ch]` — Deploy dummy ticket + `⚙️ Edit Panel` UI\n"
+                "• `?editticket [#ch]` — Re-enable `⚙️ Edit Panel` button\n"
+                "• `?tickethistory @user` — View user's ticket history\n"
+                "• `?setupintro #ch` | `?emberstatus` | `?upgrade` | `?embersetup`"
             ),
             inline=False
         )
         await ctx.send(embed=embed)
 
-    @commands.hybrid_command(name="emberstatus")
+    @discord.app_commands.default_permissions(administrator=True)
+    @commands.hybrid_command(name="emberstatus", description="Inspect Ember v1.2.15 system diagnostics")
     @ember_perm("emberstatus", console_only=True)
     async def ember_status(self, ctx: commands.Context):
         guild = ctx.guild

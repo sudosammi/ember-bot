@@ -7,6 +7,7 @@ class KickCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="kick", description="Kick a member from the server")
     @ember_perm("kick")
     async def kick_member(self, ctx: commands.Context, member: discord.Member, *, reason: str = "No reason provided"):

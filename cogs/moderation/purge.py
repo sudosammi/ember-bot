@@ -7,6 +7,7 @@ class PurgeCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="purge", description="Delete 1-100 messages or 'all' (Owner only)")
     @ember_perm("purge")
     async def purge_messages(self, ctx: commands.Context, amount: str, channel: discord.TextChannel | None = None):

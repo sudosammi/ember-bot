@@ -9,6 +9,7 @@ from core.logger import log_event, register_bot_for_logs
 
 load_dotenv()
 TOKEN = os.getenv("DISCORD_TOKEN")
+BOT_RELEASE_TAG = "v1.2.15-final"
 
 intents = discord.Intents.default()
 intents.members = True
@@ -51,17 +52,51 @@ class EmberBot(commands.Bot):
         for ext in EXTENSIONS:
             await self.load_extension(ext)
             print(f"[SYSTEM] Loaded: {ext}")
-        print("[SYSTEM] All extensions loaded (Instant '?' mode active).")
+        print("[SYSTEM] All extensions loaded.")
 
 bot = EmberBot()
 
 @bot.event
 async def on_ready():
-    print(f"\n[SYSTEM] [ONLINE] Ember v1.2.15 active as {bot.user} (ID: {bot.user.id})")
+    print(f"\n[SYSTEM] [ONLINE] Ember {BOT_RELEASE_TAG} active as {bot.user} (ID: {bot.user.id})")
     print(f"[SYSTEM] Connected to {len(bot.guilds)} server(s).\n")
     await bot.change_presence(
         activity=discord.Activity(type=discord.ActivityType.watching, name="Campfire Security 🔥")
     )
+
+    # Ping each server owner once on new push so they know to run ?upgrade / ?embersetup
+    for guild in bot.guilds:
+        cfg = get_guild_config(guild.id)
+        if cfg.get("notified_version") == BOT_RELEASE_TAG:
+            continue
+
+        target_ch = guild.get_channel(cfg["console_channel_id"]) if cfg.get("console_channel_id") else None
+        if target_ch is None:
+            target_ch = discord.utils.get(guild.text_channels, name="ember-console")
+        if target_ch is None:
+            for ch in guild.text_channels:
+                if ch.permissions_for(guild.me).send_messages:
+                    target_ch = ch
+                    break
+
+        if target_ch and guild.owner:
+            try:
+                embed = discord.Embed(
+                    title="🔥 Ember Major Update Deployed!",
+                    description=(
+                        f"Hey {guild.owner.mention}! **The Ember** mein kaafi naye updates aur security upgrades push kiye gaye hain:\n\n"
+                        "• **`?upgrade`** ya **`?embersetup`** chalakar console & schema sync karein\n"
+                        "• **`?embermanual`** se saare naye `?` aur `/` commands dekhein\n"
+                        "• **`?serverinfo`** (`?svrinfo`), **`?setticket`** (interactive editor), aur **`?modwl`** shields ab live hain!"
+                    ),
+                    color=discord.Color.orange()
+                )
+                await target_ch.send(content=guild.owner.mention, embed=embed)
+                cfg["notified_version"] = BOT_RELEASE_TAG
+                update_guild_config(guild.id, cfg)
+                log_event(guild.name, "UPDATE-PING", f"Notified server owner {guild.owner} about {BOT_RELEASE_TAG}", guild.id)
+            except Exception as e:
+                print(f"[WARN] Could not notify owner in {guild.name}: {e}")
 
 @bot.command(name="sync")
 async def sync_slash(ctx: commands.Context):
@@ -109,7 +144,7 @@ async def _ensure_admin_channels(guild: discord.Guild, cfg: dict):
         console_ch = await guild.create_text_channel(
             name="ember-console",
             overwrites=overwrites,
-            topic="🔥 Ember Administrative CLI (? prefix commands only)."
+            topic="🔥 Ember Administrative CLI (? & / commands)."
         )
 
     log_ch = guild.get_channel(cfg["log_channel_id"]) if cfg.get("log_channel_id") else None
@@ -127,7 +162,7 @@ async def _ensure_admin_channels(guild: discord.Guild, cfg: dict):
     update_guild_config(guild.id, cfg)
     return console_ch, log_ch
 
-@bot.command(name="setupember")
+@bot.command(name="setupember", aliases=["embersetup"])
 async def setup_ember(ctx: commands.Context):
     if ctx.guild is None or not isinstance(ctx.author, discord.Member) or not is_owner(ctx.author):
         return
@@ -136,7 +171,7 @@ async def setup_ember(ctx: commands.Context):
     cfg = get_guild_config(guild.id)
     console_ch, log_ch = await _ensure_admin_channels(guild, cfg)
 
-    log_event(guild.name, "INIT", f"Initialized #{console_ch.name} and #{log_ch.name} (v1.2.15)", guild.id)
+    log_event(guild.name, "INIT", f"Initialized #{console_ch.name} and #{log_ch.name} ({BOT_RELEASE_TAG})", guild.id)
     embed = discord.Embed(
         title="🔥 Ember v1.2.15 Console Active",
         description=(
@@ -154,7 +189,7 @@ async def setup_ember(ctx: commands.Context):
     except discord.HTTPException:
         pass
 
-@bot.command(name="emberupgrade")
+@bot.command(name="emberupgrade", aliases=["upgrade"])
 async def ember_upgrade(ctx: commands.Context):
     if ctx.guild is None or not isinstance(ctx.author, discord.Member) or not is_owner(ctx.author):
         return
@@ -163,13 +198,13 @@ async def ember_upgrade(ctx: commands.Context):
     cfg = get_guild_config(guild.id)
     console_ch, log_ch = await _ensure_admin_channels(guild, cfg)
 
-    log_event(guild.name, "UPGRADE", "Upgraded server to v1.2.15 fast-reply mode", guild.id)
+    log_event(guild.name, "UPGRADE", f"Upgraded server to {BOT_RELEASE_TAG}", guild.id)
     embed = discord.Embed(
         title="🚀 Ember v1.2.15 Upgrade Complete",
         description=(
             f"• Linked {console_ch.mention} & {log_ch.mention}\n"
-            "• Instant reply speed enabled + 30s auto-delete on bot messages\n"
-            "• `?modwl @user` full bypass shield active"
+            "• Added `?serverinfo` (`?svrinfo`), `?modwl`, editable `?setticket`, and 30s auto-delete replies\n"
+            "• Run `?sync` once if you want `/` slash commands refreshed in this server"
         ),
         color=discord.Color.green()
     )
@@ -253,6 +288,7 @@ async def factory_reset(ctx: commands.Context):
 
         fresh = reset_guild_config(guild.id)
         fresh["console_channel_id"] = ctx.channel.id
+        fresh["notified_version"] = BOT_RELEASE_TAG
         if cfg.get("log_channel_id") and guild.get_channel(cfg["log_channel_id"]):
             fresh["log_channel_id"] = cfg["log_channel_id"]
         update_guild_config(guild.id, fresh)

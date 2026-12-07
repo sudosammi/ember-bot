@@ -8,6 +8,7 @@ class ChannelToolsCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="lock", aliases=["lockchannel"], description="Lock channel for @everyone & all roles below Ember")
     @ember_perm("lock", console_only=False)
     async def lock_channel(self, ctx: commands.Context, channel: discord.TextChannel | None = None):
@@ -39,6 +40,7 @@ class ChannelToolsCog(commands.Cog):
         log_event(ctx.guild.name, "LOCK", f"Locked #{target.name} [by {ctx.author}]", ctx.guild.id)
         await ctx.send("🔒 Chat locked.")
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="unlock", aliases=["unlockchannel"], description="Unlock channel for @everyone & roles below Ember")
     @ember_perm("unlock", console_only=False)
     async def unlock_channel(self, ctx: commands.Context, channel: discord.TextChannel | None = None):
@@ -71,6 +73,7 @@ class ChannelToolsCog(commands.Cog):
         log_event(ctx.guild.name, "UNLOCK", f"Unlocked #{target.name} [by {ctx.author}]", ctx.guild.id)
         await ctx.send("🔓 Chat unlocked.")
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="lockvc", description="Lock Voice Channel for @everyone & roles below Ember")
     @ember_perm("lockvc", console_only=False)
     async def lock_vc(self, ctx: commands.Context, vc: discord.VoiceChannel | None = None):
@@ -104,6 +107,7 @@ class ChannelToolsCog(commands.Cog):
         log_event(ctx.guild.name, "LOCK-VC", f"Locked VC #{target_vc.name} [by {ctx.author}]", ctx.guild.id)
         await ctx.send("🔒 Voice channel locked.")
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="unlockvc", description="Unlock Voice Channel")
     @ember_perm("unlockvc", console_only=False)
     async def unlock_vc(self, ctx: commands.Context, vc: discord.VoiceChannel | None = None):
@@ -138,6 +142,7 @@ class ChannelToolsCog(commands.Cog):
         log_event(ctx.guild.name, "UNLOCK-VC", f"Unlocked VC #{target_vc.name} [by {ctx.author}]", ctx.guild.id)
         await ctx.send("🔓 Voice channel unlocked.")
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="wlchannel", description="Whitelist a role in a locked text or voice channel")
     @ember_perm("wlchannel", console_only=False)
     async def wl_channel(self, ctx: commands.Context, role: discord.Role, channel: discord.TextChannel | None = None, vc: discord.VoiceChannel | None = None):
@@ -157,6 +162,7 @@ class ChannelToolsCog(commands.Cog):
         log_event(ctx.guild.name, "WL-CHANNEL", f"Whitelisted @{role.name} in #{target.name} [by {ctx.author}]", ctx.guild.id)
         await ctx.send(f"✅ Role **{role.name}** whitelisted in channel.")
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="unwlchannel", description="Remove a role's whitelist override from a channel or VC")
     @ember_perm("unwlchannel", console_only=False)
     async def unwl_channel(self, ctx: commands.Context, role: discord.Role, channel: discord.TextChannel | None = None, vc: discord.VoiceChannel | None = None):
@@ -173,6 +179,7 @@ class ChannelToolsCog(commands.Cog):
         log_event(ctx.guild.name, "UNWL-CHANNEL", f"Removed @{role.name} from #{target.name} [by {ctx.author}]", ctx.guild.id)
         await ctx.send(f"🗑️ Role **{role.name}** removed from channel whitelist.")
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="setonlylistenvc", description="Mute all humans in a VC so only bots/whitelisted roles speak")
     @ember_perm("setonlylistenvc", console_only=False)
     async def set_only_listen_vc(self, ctx: commands.Context, vc: discord.VoiceChannel | None = None):
@@ -214,6 +221,7 @@ class ChannelToolsCog(commands.Cog):
         log_event(ctx.guild.name, "LISTEN-VC", f"Set #{target_vc.name} to Listen-Only VC [by {ctx.author}]", ctx.guild.id)
         await ctx.send("🎧 Listen-only VC enabled.")
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="mediachannel", description="Toggle Media-Only filter on a text channel")
     @ember_perm("mediachannel", console_only=False)
     async def media_channel(self, ctx: commands.Context, channel: discord.TextChannel | None = None):
@@ -228,6 +236,7 @@ class ChannelToolsCog(commands.Cog):
             update_guild_config(ctx.guild.id, cfg)
             await ctx.send("🖼️ Media-only mode enabled.")
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="slowmode", description="Set slowmode delay in seconds on a channel")
     @ember_perm("slowmode", console_only=False)
     async def slowmode(self, ctx: commands.Context, seconds: int, channel: discord.TextChannel | None = None):

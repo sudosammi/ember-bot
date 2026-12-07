@@ -8,6 +8,7 @@ class RoleToolsCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="autorole", description="Set auto-role for humans or bots on join")
     @ember_perm("autorole", console_only=True)
     async def auto_role(self, ctx: commands.Context, target_type: str, role: discord.Role):
@@ -35,6 +36,7 @@ class RoleToolsCog(commands.Cog):
             log_event(ctx.guild.name, "AUTOROLE", f"Set human autorole -> @{role.name}", ctx.guild.id)
             await ctx.send(f"✅ Human auto-role set to **{role.name}**.")
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="giverole", description="Give a role to a member")
     @ember_perm("giverole")
     async def give_role(self, ctx: commands.Context, member: discord.Member, role: discord.Role):
@@ -45,6 +47,7 @@ class RoleToolsCog(commands.Cog):
         log_event(ctx.guild.name, "ROLE-GIVE", f"Gave @{role.name} to {member} [by {ctx.author}]", ctx.guild.id)
         await ctx.send(f"✅ Role **{role.name}** given to **{member.name}**.")
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="removerole", description="Remove a role from a member")
     @ember_perm("removerole")
     async def remove_role(self, ctx: commands.Context, member: discord.Member, role: discord.Role):
@@ -55,6 +58,7 @@ class RoleToolsCog(commands.Cog):
         log_event(ctx.guild.name, "ROLE-REMOVE", f"Removed @{role.name} from {member} [by {ctx.author}]", ctx.guild.id)
         await ctx.send(f"🗑️ Role **{role.name}** removed from **{member.name}**.")
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="nick", description="Change a member's nickname")
     @ember_perm("nick")
     async def change_nick(self, ctx: commands.Context, member: discord.Member, *, nickname: str | None = None):

@@ -465,6 +465,7 @@ class TicketSystemCog(commands.Cog):
             pass
 
     # --- DEPLOY DUMMY TICKET PANEL (?setticket [#channel]) ---
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="setticket", description="Deploy an editable ticket panel in the current or chosen channel")
     async def set_ticket_dummy(self, ctx: commands.Context, channel: discord.TextChannel | None = None):
         if ctx.guild is None or not isinstance(ctx.author, discord.Member):
@@ -523,6 +524,7 @@ class TicketSystemCog(commands.Cog):
         elif ctx.interaction:
             await ctx.send("✅ Dummy ticket panel created! Click **⚙️ Edit Panel** to customize.", delete_after=6)
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="editticket", description="Re-enable the Edit button on ticket panels in a channel")
     async def edit_ticket_restore(self, ctx: commands.Context, channel: discord.TextChannel | None = None):
         if ctx.guild is None or not isinstance(ctx.author, discord.Member):
@@ -537,6 +539,7 @@ class TicketSystemCog(commands.Cog):
         if restored:
             await ctx.send(f"⚙️ Restored Edit button on {restored} panel(s).")
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="wlticket", description="[Owner] Whitelist a user to create and edit ticket panels")
     @ember_perm("wlticket", admin_only=True, console_only=False)
     async def wl_ticket_user(self, ctx: commands.Context, member: discord.Member):
@@ -548,6 +551,7 @@ class TicketSystemCog(commands.Cog):
         log_event(ctx.guild.name, "WL-TICKET", f"Whitelisted {member} for ticket panels [by {ctx.author}]", ctx.guild.id)
         await ctx.send("🛡️ User ticket whitelisted successfully.")
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="unwlticket", description="[Owner] Remove a user from ticket panel editors")
     @ember_perm("unwlticket", admin_only=True, console_only=False)
     async def unwl_ticket_user(self, ctx: commands.Context, member: discord.Member):
@@ -559,6 +563,7 @@ class TicketSystemCog(commands.Cog):
         log_event(ctx.guild.name, "UNWL-TICKET", f"Removed {member} from ticket editors [by {ctx.author}]", ctx.guild.id)
         await ctx.send("🗑️ User removed from ticket whitelist.")
 
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="tickethistory", description="View ticket history of a member")
     @ember_perm("tickethistory")
     async def ticket_history(self, ctx: commands.Context, member: discord.Member):

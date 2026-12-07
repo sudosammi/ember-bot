@@ -5,6 +5,7 @@ CONFIG_FILE = "config.json"
 
 DEFAULT_GUILD_CONFIG = {
     "console_channel_id": None,
+    "notified_version": None,
     "log_channel_id": None,
     "autoroles": {
         "human": None,
