@@ -32,6 +32,16 @@ EXTENSIONS = [
     "cogs.tickets.ticket_system"
 ]
 
+# Auto-delete all bot command replies after 30 seconds by default
+_ORIG_CTX_SEND = commands.Context.send
+
+async def _auto_delete_send(self, content=None, **kwargs):
+    if "delete_after" not in kwargs or kwargs["delete_after"] is None:
+        kwargs["delete_after"] = 30.0
+    return await _ORIG_CTX_SEND(self, content=content, **kwargs)
+
+commands.Context.send = _auto_delete_send
+
 class EmberBot(commands.Bot):
     def __init__(self):
         super().__init__(command_prefix="?", intents=intents, help_command=None)
@@ -41,10 +51,7 @@ class EmberBot(commands.Bot):
         for ext in EXTENSIONS:
             await self.load_extension(ext)
             print(f"[SYSTEM] Loaded: {ext}")
-
-        # Sync hybrid commands so both '?' prefix and '/' slash menu work
-        await self.tree.sync()
-        print("[SYSTEM] Hybrid '?' and '/' slash commands synced globally.")
+        print("[SYSTEM] All extensions loaded (Instant '?' mode active).")
 
 bot = EmberBot()
 
@@ -55,23 +62,25 @@ async def on_ready():
     await bot.change_presence(
         activity=discord.Activity(type=discord.ActivityType.watching, name="Campfire Security 🔥")
     )
-    for g in bot.guilds:
-        try:
-            bot.tree.copy_global_to(guild=g)
-            await bot.tree.sync(guild=g)
-        except Exception:
-            pass
+
+@bot.command(name="sync")
+async def sync_slash(ctx: commands.Context):
+    if ctx.guild is None or not isinstance(ctx.author, discord.Member) or not is_owner(ctx.author):
+        return
+    await bot.tree.sync()
+    bot.tree.copy_global_to(guild=ctx.guild)
+    await bot.tree.sync(guild=ctx.guild)
+    await ctx.send("✅ Slash commands synced.")
 
 @bot.event
 async def on_command_error(ctx: commands.Context, error: commands.CommandError):
-    # Silent ignore for unauthorized users / wrong channel / unknown commands
     if isinstance(error, (commands.CheckFailure, commands.CommandNotFound)):
         return
     if isinstance(error, commands.MissingRequiredArgument):
-        await ctx.send(f"⚠️ Missing argument: `{error.param.name}`. Type `?embermanual` for syntax.")
+        await ctx.send(f"⚠️ Missing argument: `{error.param.name}`.")
         return
     if isinstance(error, commands.BadArgument):
-        await ctx.send("⚠️ Invalid user/channel/role provided. Type `?embermanual` for syntax.")
+        await ctx.send("⚠️ Invalid user/channel/role provided.")
         return
 
     guild_name = ctx.guild.name if ctx.guild else "DM"
@@ -133,9 +142,9 @@ async def setup_ember(ctx: commands.Context):
         description=(
             f"**Console:** {console_ch.mention}\n"
             f"**Live Logs:** {log_ch.mention}\n\n"
-            "• Type **`?embermanual`** inside `#ember-console` to see all `?` commands.\n"
-            "• Type **`?permaccess <cmd> <@role>`** to whitelist staff roles.\n"
-            "• Unauthorized users are silently ignored."
+            "• Type **`?embermanual`** inside `#ember-console` to see all commands.\n"
+            "• Type **`?permaccess <cmd> <@role>`** to whitelist roles.\n"
+            "• All bot replies auto-delete after **30 seconds**."
         ),
         color=discord.Color.orange()
     )
@@ -154,13 +163,13 @@ async def ember_upgrade(ctx: commands.Context):
     cfg = get_guild_config(guild.id)
     console_ch, log_ch = await _ensure_admin_channels(guild, cfg)
 
-    log_event(guild.name, "UPGRADE", "Migrated server to v1.2.15 '?' prefix architecture", guild.id)
+    log_event(guild.name, "UPGRADE", "Upgraded server to v1.2.15 fast-reply mode", guild.id)
     embed = discord.Embed(
         title="🚀 Ember v1.2.15 Upgrade Complete",
         description=(
             f"• Linked {console_ch.mention} & {log_ch.mention}\n"
-            "• Switched to pure **`?`** prefix mode with silent unauthorized ignore\n"
-            "• Type **`?embermanual`** to view all available commands"
+            "• Instant reply speed enabled + 30s auto-delete on bot messages\n"
+            "• `?modwl @user` full bypass shield active"
         ),
         color=discord.Color.green()
     )
@@ -189,9 +198,9 @@ async def factory_reset(ctx: commands.Context):
 
     _ACTIVE_RESETS.add(guild.id)
     prompts = [
-        "⚠️ **RESET CONFIRMATION (1/3):** Really wipe ALL Ember settings, whitelists, immunity shields, tickets, and locks on this server? Reply **`y`** or **`n`** (20s).",
-        "⚠️ **RESET CONFIRMATION (2/3):** Are you really sure? This cannot be undone. Reply **`y`** or **`n`** (20s).",
-        "🚨 **FINAL CONFIRMATION (3/3):** Last check—really factory-reset everything Ember configured? Reply **`y`** or **`n`** (20s)."
+        "⚠️ **RESET (1/3):** Really wipe ALL Ember settings, whitelists, shields, tickets, and locks? Reply **`y`** or **`n`** (20s).",
+        "⚠️ **RESET (2/3):** Are you really sure? This cannot be undone. Reply **`y`** or **`n`** (20s).",
+        "🚨 **FINAL (3/3):** Last check—really factory-reset everything? Reply **`y`** or **`n`** (20s)."
     ]
 
     def check(m: discord.Message):
@@ -207,11 +216,11 @@ async def factory_reset(ctx: commands.Context):
             try:
                 reply = await bot.wait_for("message", timeout=20.0, check=check)
             except asyncio.TimeoutError:
-                await ctx.send("⏳ Reset timed out. No settings were changed.")
+                await ctx.send("⏳ Reset timed out.")
                 return
 
             if reply.content.strip().lower() != "y":
-                await ctx.send("❌ Reset cancelled. All settings remain intact.")
+                await ctx.send("❌ Reset cancelled.")
                 return
 
         if guild.voice_client:
@@ -249,7 +258,7 @@ async def factory_reset(ctx: commands.Context):
         update_guild_config(guild.id, fresh)
 
         log_event(guild.name, "FACTORY-RESET", f"All server settings wiped by {ctx.author}", guild.id)
-        await ctx.send("💥 **Factory Reset Complete!** All Ember settings, roles, whitelists, shields, tickets, and locks have been reset.")
+        await ctx.send("💥 **Factory Reset Complete!** All Ember settings have been wiped clean.")
     finally:
         _ACTIVE_RESETS.discard(guild.id)
 
