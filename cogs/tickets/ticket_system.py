@@ -29,8 +29,8 @@ async def _refresh_panel_message(guild: discord.Guild, panel_key: str, panel: di
         return
 
     embed = discord.Embed(
-        title=panel.get("panel_title", "🎫 Support & Verification Ticket"),
-        description=panel.get("panel_desc", "Click the button below to open a private ticket with our team."),
+        title=panel.get("panel_title", "🎫 Support & Verification"),
+        description=panel.get("panel_desc", "Click the button below to open a private ticket."),
         color=discord.Color.orange()
     )
 
@@ -55,21 +55,19 @@ async def _refresh_panel_message(guild: discord.Guild, panel_key: str, panel: di
 
 
 # --- MODALS FOR EDITING PANEL ---
-class EditTextsModal(discord.ui.Modal, title="📝 Edit Ticket Panel Texts"):
-    panel_title = discord.ui.TextInput(label="Public Panel Title", max_length=100, required=True)
-    panel_desc = discord.ui.TextInput(label="Public Panel Message", style=discord.TextStyle.paragraph, max_length=1000, required=True)
-    button_label = discord.ui.TextInput(label="Button Text (e.g. 👋 Say Hi to Verify)", max_length=80, required=True)
-    category_name = discord.ui.TextInput(label="Ticket Category Name (e.g. Verification)", max_length=40, required=True)
-    welcome_msg = discord.ui.TextInput(label="Inside-Ticket Welcome Msg (use {user})", style=discord.TextStyle.paragraph, max_length=1000, required=True)
+class EditPublicPanelModal(discord.ui.Modal, title="📝 Edit Public Panel & Button"):
+    panel_title = discord.ui.TextInput(label="Public Embed Title", max_length=100, required=True)
+    panel_desc = discord.ui.TextInput(label="Public Embed Message", style=discord.TextStyle.paragraph, max_length=1000, required=True)
+    button_label = discord.ui.TextInput(label="Button Label (e.g. 👋 Say Hi to Verify)", max_length=80, required=True)
+    channel_prefix = discord.ui.TextInput(label="Ticket Channel Name Prefix (e.g. verification)", max_length=30, required=True)
 
     def __init__(self, panel_key: str, panel: dict):
         super().__init__()
         self.panel_key = panel_key
-        self.panel_title.default = panel.get("panel_title", "🎫 Support Ticket")
-        self.panel_desc.default = panel.get("panel_desc", "Click below to open a ticket.")
+        self.panel_title.default = panel.get("panel_title", "🎫 Support & Verification")
+        self.panel_desc.default = panel.get("panel_desc", "Click the button below to open a private ticket.")
         self.button_label.default = panel.get("button_label", "🎫 Open Ticket")
-        self.category_name.default = panel.get("category", "Ticket")
-        self.welcome_msg.default = panel.get("welcome_msg", "Hello {user}! Staff will assist you shortly.")
+        self.channel_prefix.default = panel.get("category", "ticket")
 
     async def on_submit(self, interaction: discord.Interaction):
         cfg = get_guild_config(interaction.guild.id)
@@ -81,12 +79,61 @@ class EditTextsModal(discord.ui.Modal, title="📝 Edit Ticket Panel Texts"):
         panel["panel_title"] = self.panel_title.value.strip()
         panel["panel_desc"] = self.panel_desc.value.strip()
         panel["button_label"] = self.button_label.value.strip()
-        panel["category"] = self.category_name.value.strip()
-        panel["welcome_msg"] = self.welcome_msg.value.strip()
+        panel["category"] = self.channel_prefix.value.strip()
         update_guild_config(interaction.guild.id, cfg)
 
         await _refresh_panel_message(interaction.guild, self.panel_key, panel, include_edit_btn=True)
-        await interaction.response.send_message("✅ Panel texts & button updated!", ephemeral=True)
+        await interaction.response.send_message("✅ Public panel title, message, button & ticket name updated!", ephemeral=True)
+
+
+class EditInsideTicketModal(discord.ui.Modal, title="💬 Edit Inside-Ticket Title & Text"):
+    inside_title = discord.ui.TextInput(label="Inside-Ticket Embed Title", max_length=100, required=True)
+    welcome_msg = discord.ui.TextInput(
+        label="Inside-Ticket Message (use {user})",
+        style=discord.TextStyle.paragraph,
+        max_length=1000,
+        required=True
+    )
+
+    def __init__(self, panel_key: str, panel: dict):
+        super().__init__()
+        self.panel_key = panel_key
+        self.inside_title.default = panel.get("inside_title", "🎫 Verification Ticket")
+        self.welcome_msg.default = panel.get("welcome_msg", "Welcome {user}! Please introduce yourself so staff can verify you.")
+
+    async def on_submit(self, interaction: discord.Interaction):
+        cfg = get_guild_config(interaction.guild.id)
+        panel = cfg.get("tickets", {}).get(self.panel_key)
+        if not panel:
+            await interaction.response.send_message("⚠️ Panel not found.", ephemeral=True)
+            return
+
+        panel["inside_title"] = self.inside_title.value.strip()
+        panel["welcome_msg"] = self.welcome_msg.value.strip()
+        update_guild_config(interaction.guild.id, cfg)
+        await interaction.response.send_message("✅ Inside-ticket title & text updated!", ephemeral=True)
+
+
+# --- ROLE SELECTORS ---
+class OpenAllowedRolesView(discord.ui.View):
+    def __init__(self, panel_key: str):
+        super().__init__(timeout=60)
+        self.panel_key = panel_key
+
+    @discord.ui.select(cls=discord.ui.RoleSelect, placeholder="Select roles allowed to OPEN tickets (e.g. Applicant)", min_values=0, max_values=5)
+    async def select_openers(self, interaction: discord.Interaction, select: discord.ui.RoleSelect):
+        cfg = get_guild_config(interaction.guild.id)
+        panel = cfg.get("tickets", {}).get(self.panel_key)
+        if not panel:
+            await interaction.response.edit_message(content="⚠️ Panel not found.", view=None)
+            return
+
+        rids = [r.id for r in select.values]
+        panel["open_role_ids"] = rids
+        update_guild_config(interaction.guild.id, cfg)
+
+        names = ", ".join(r.name for r in select.values) if select.values else "Everyone"
+        await interaction.response.edit_message(content=f"✅ Only **{names}** can now open tickets from this panel.", view=None)
 
 
 class StaffRolesSelectView(discord.ui.View):
@@ -94,7 +141,7 @@ class StaffRolesSelectView(discord.ui.View):
         super().__init__(timeout=60)
         self.panel_key = panel_key
 
-    @discord.ui.select(cls=discord.ui.RoleSelect, placeholder="Select Staff/Viewer roles for this ticket...", min_values=1, max_values=5)
+    @discord.ui.select(cls=discord.ui.RoleSelect, placeholder="Select Staff roles allowed to VIEW & APPROVE tickets", min_values=1, max_values=5)
     async def select_staff(self, interaction: discord.Interaction, select: discord.ui.RoleSelect):
         cfg = get_guild_config(interaction.guild.id)
         panel = cfg.get("tickets", {}).get(self.panel_key)
@@ -117,7 +164,7 @@ class RoleSwapSelectView(discord.ui.View):
         super().__init__(timeout=60)
         self.panel_key = panel_key
 
-    @discord.ui.select(cls=discord.ui.RoleSelect, placeholder="1. Select Role to GIVE on Approve (e.g. Camper)", min_values=0, max_values=1, row=0)
+    @discord.ui.select(cls=discord.ui.RoleSelect, placeholder="1. Role to GIVE on Approve (e.g. Camper)", min_values=0, max_values=1, row=0)
     async def select_give(self, interaction: discord.Interaction, select: discord.ui.RoleSelect):
         cfg = get_guild_config(interaction.guild.id)
         panel = cfg.get("tickets", {}).get(self.panel_key)
@@ -130,7 +177,7 @@ class RoleSwapSelectView(discord.ui.View):
             ephemeral=True
         )
 
-    @discord.ui.select(cls=discord.ui.RoleSelect, placeholder="2. Select Role to REMOVE on Approve (e.g. Applicant)", min_values=0, max_values=1, row=1)
+    @discord.ui.select(cls=discord.ui.RoleSelect, placeholder="2. Role to REMOVE on Approve (e.g. Applicant)", min_values=0, max_values=1, row=1)
     async def select_remove(self, interaction: discord.Interaction, select: discord.ui.RoleSelect):
         cfg = get_guild_config(interaction.guild.id)
         panel = cfg.get("tickets", {}).get(self.panel_key)
@@ -149,38 +196,55 @@ class PanelEditorMenuView(discord.ui.View):
         super().__init__(timeout=120)
         self.panel_key = panel_key
 
-    @discord.ui.button(label="📝 Edit Texts & Button", style=discord.ButtonStyle.primary, row=0)
-    async def edit_texts(self, interaction: discord.Interaction, button: discord.ui.Button):
+    @discord.ui.button(label="📝 Public Panel & Name", style=discord.ButtonStyle.primary, row=0)
+    async def edit_public(self, interaction: discord.Interaction, button: discord.ui.Button):
         cfg = get_guild_config(interaction.guild.id)
         panel = cfg.get("tickets", {}).get(self.panel_key)
         if not panel:
             await interaction.response.send_message("⚠️ Panel not found.", ephemeral=True)
             return
-        await interaction.response.send_modal(EditTextsModal(self.panel_key, panel))
+        await interaction.response.send_modal(EditPublicPanelModal(self.panel_key, panel))
 
-    @discord.ui.button(label="👀 Select Staff Roles", style=discord.ButtonStyle.secondary, row=0)
+    @discord.ui.button(label="💬 Inside-Ticket Title & Text", style=discord.ButtonStyle.primary, row=0)
+    async def edit_inside(self, interaction: discord.Interaction, button: discord.ui.Button):
+        cfg = get_guild_config(interaction.guild.id)
+        panel = cfg.get("tickets", {}).get(self.panel_key)
+        if not panel:
+            await interaction.response.send_message("⚠️ Panel not found.", ephemeral=True)
+            return
+        await interaction.response.send_modal(EditInsideTicketModal(self.panel_key, panel))
+
+    @discord.ui.button(label="🎫 Who Can Open", style=discord.ButtonStyle.secondary, row=1)
+    async def edit_openers(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_message(
+            "Select which role(s) are allowed to click and **OPEN** this ticket (e.g. `@Applicant`):",
+            view=OpenAllowedRolesView(self.panel_key),
+            ephemeral=True
+        )
+
+    @discord.ui.button(label="👀 Staff & Approver Roles", style=discord.ButtonStyle.secondary, row=1)
     async def edit_staff(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.send_message(
-            "Select which roles can see, ping, and approve/close these tickets:",
+            "Select which role(s) can **VIEW & APPROVE/CLOSE** these tickets:",
             view=StaffRolesSelectView(self.panel_key),
             ephemeral=True
         )
 
-    @discord.ui.button(label="🎭 Verification Role Swap", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="🎭 Role Swap (Approve)", style=discord.ButtonStyle.secondary, row=2)
     async def edit_roleswap(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.send_message(
-            "Optional: Choose roles to **Give** and **Remove** when staff clicks **✅ Approve**:",
+            "Optional: Choose roles to **Give** and **Remove** when Staff clicks **✅ Approve**:",
             view=RoleSwapSelectView(self.panel_key),
             ephemeral=True
         )
 
-    @discord.ui.button(label="✅ Done (Hide Edit Button)", style=discord.ButtonStyle.success, row=1)
+    @discord.ui.button(label="✅ Done (Hide Edit Button)", style=discord.ButtonStyle.success, row=2)
     async def finish_edit(self, interaction: discord.Interaction, button: discord.ui.Button):
         cfg = get_guild_config(interaction.guild.id)
         panel = cfg.get("tickets", {}).get(self.panel_key)
         if panel:
             await _refresh_panel_message(interaction.guild, self.panel_key, panel, include_edit_btn=False)
-        await interaction.response.edit_message(content="🎉 Ticket panel published cleanly! (Use `?editticket` anytime to re-open editor).", view=None)
+        await interaction.response.edit_message(content="🎉 Ticket panel published! (Use `?editticket` anytime to edit again).", view=None)
 
 
 # --- MAIN TICKET COG ---
@@ -211,7 +275,7 @@ class TicketSystemCog(commands.Cog):
                 await interaction.response.send_message("🔒 Only the panel creator, Owner, or `?wlticket` users can edit this panel.", ephemeral=True)
                 return
             await interaction.response.send_message(
-                f"⚙️ **Editing Ticket Panel (`{panel.get('category', 'Ticket')}`):**",
+                f"⚙️ **Ticket Panel Editor (`{panel.get('category', 'Ticket')}`):**",
                 view=PanelEditorMenuView(panel_key),
                 ephemeral=True
             )
@@ -233,6 +297,14 @@ class TicketSystemCog(commands.Cog):
         if not panel:
             await interaction.response.send_message("⚠️ This ticket panel is no longer active.", ephemeral=True)
             return
+
+        # Check selective opener roles (e.g., only @Applicant can open)
+        allowed_openers = panel.get("open_role_ids", [])
+        if allowed_openers:
+            user_rids = {r.id for r in user.roles}
+            if not any(rid in user_rids for rid in allowed_openers):
+                await interaction.response.send_message("🔒 You do not have the required role to open this ticket.", ephemeral=True)
+                return
 
         await interaction.response.defer(ephemeral=True)
 
@@ -270,7 +342,7 @@ class TicketSystemCog(commands.Cog):
             if role.permissions.administrator:
                 overwrites[role] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
 
-        cat_slug = "".join(c for c in panel.get("category", "ticket").lower() if c.isalnum())[:10] or "ticket"
+        cat_slug = "".join(c for c in panel.get("category", "ticket").lower() if c.isalnum())[:15] or "ticket"
         safe_name = f"{cat_slug}-{user.name.lower()[:12]}"
         ticket_ch = await guild.create_text_channel(
             name=safe_name,
@@ -306,9 +378,10 @@ class TicketSystemCog(commands.Cog):
             view.add_item(discord.ui.Button(label="✅ Approve & Verify", style=discord.ButtonStyle.success, custom_id="ember_tkt_act:approve"))
         view.add_item(discord.ui.Button(label="🔒 Close Ticket", style=discord.ButtonStyle.danger, custom_id="ember_tkt_act:close"))
 
+        inside_title = panel.get("inside_title") or f"🎫 {panel.get('category', 'Ticket')}"
         welcome_txt = panel.get("welcome_msg", "Hello {user}!").replace("{user}", user.mention)
         embed = discord.Embed(
-            title=f"🎫 {panel.get('category', 'Ticket')}",
+            title=inside_title,
             description=welcome_txt,
             color=discord.Color.orange()
         )
@@ -328,16 +401,26 @@ class TicketSystemCog(commands.Cog):
             await interaction.response.send_message("⚠️ Ticket record not found.", ephemeral=True)
             return
 
+        target_uid = tdata.get("user_id")
+
+        # Prevent ticket opener from approving their own ticket
+        if action_type == "approve" and interaction.user.id == target_uid:
+            await interaction.response.send_message("❌ You cannot approve your own ticket.", ephemeral=True)
+            return
+
         allowed_rids = tdata.get("action_role_ids", [])
         user_rids = {r.id for r in interaction.user.roles}
-        can_click = is_owner(interaction.user) or any(rid in user_rids for rid in allowed_rids)
+        can_click = (
+            any(rid in user_rids for rid in allowed_rids)
+            if allowed_rids
+            else is_owner(interaction.user)
+        )
 
         if not can_click:
-            await interaction.response.send_message("🔒 You do not have permission to handle this ticket.", ephemeral=True)
+            await interaction.response.send_message("🔒 Only selected Staff/Approver roles can handle this ticket.", ephemeral=True)
             return
 
         await interaction.response.defer()
-        target_uid = tdata.get("user_id")
         member = guild.get_member(target_uid) if target_uid else None
 
         if action_type == "approve" and member:
@@ -405,11 +488,13 @@ class TicketSystemCog(commands.Cog):
             "creator_id": ctx.author.id,
             "channel_id": target_ch.id,
             "msg_id": 0,
-            "category": "Support",
+            "category": "verification",
             "button_label": "🎫 Open Ticket",
             "panel_title": "🎫 Support & Verification",
             "panel_desc": "Click the button below to open a private ticket with our team.",
-            "welcome_msg": "Hello {user}! Please explain how we can help you.",
+            "inside_title": "🎫 Verification Ticket",
+            "welcome_msg": "Hello {user}! Please introduce yourself so staff can assist you.",
+            "open_role_ids": [],
             "access_role_ids": [],
             "mention_role_ids": [],
             "action_role_ids": [],
@@ -450,7 +535,7 @@ class TicketSystemCog(commands.Cog):
                 await _refresh_panel_message(ctx.guild, pkey, pdata, include_edit_btn=True)
                 restored += 1
         if restored:
-            await ctx.send(f"⚙️ Restored **Edit Panel** button on `{restored}` panel(s) in {target_ch.mention}.")
+            await ctx.send(f"⚙️ Restored Edit button on {restored} panel(s).")
 
     @commands.hybrid_command(name="wlticket", description="[Owner] Whitelist a user to create and edit ticket panels")
     @ember_perm("wlticket", admin_only=True, console_only=False)
