@@ -10,28 +10,18 @@ class AutoRolesCog(commands.Cog):
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member):
         cfg = get_guild_config(member.guild.id)
+        ar = cfg.get("autoroles", {})
+        role_id = ar.get("bot") if member.bot else ar.get("human")
 
-        if member.bot:
-            bot_role_id = cfg["roles"].get("bot")
-            if bot_role_id:
-                role = member.guild.get_role(bot_role_id)
-                if role:
-                    try:
-                        await member.add_roles(role, reason="Ember Auto-Role for Bots")
-                        log_event(member.guild.name, "BOT-JOIN", f"Assigned '{role.name}' to bot {member}", member.guild.id)
-                    except discord.Forbidden:
-                        log_event(member.guild.name, "ERROR", f"Missing permission to assign '{role.name}' to bot {member}", member.guild.id)
-            return
-
-        applicant_id = cfg["roles"].get("applicant")
-        if applicant_id:
-            role = member.guild.get_role(applicant_id)
+        if role_id:
+            role = member.guild.get_role(role_id)
             if role:
                 try:
-                    await member.add_roles(role, reason="Ember Auto-Role on Join")
-                    log_event(member.guild.name, "JOIN", f"Assigned '{role.name}' to {member}", member.guild.id)
+                    await member.add_roles(role, reason="Ember Auto-Role")
+                    tag = "BOT-JOIN" if member.bot else "JOIN"
+                    log_event(member.guild.name, tag, f"Assigned '@{role.name}' to {member}", member.guild.id)
                 except discord.Forbidden:
-                    log_event(member.guild.name, "ERROR", f"Missing permission to assign '{role.name}' to {member}", member.guild.id)
+                    log_event(member.guild.name, "ERROR", f"Missing permission to assign '@{role.name}' to {member}", member.guild.id)
 
 async def setup(bot: commands.Bot):
     await bot.add_cog(AutoRolesCog(bot))

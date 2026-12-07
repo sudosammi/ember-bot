@@ -14,15 +14,13 @@ class MediaGuardCog(commands.Cog):
             return
 
         cfg = get_guild_config(message.guild.id)
-        media_ch_id = cfg["channels"].get("only_media")
-
-        if media_ch_id and message.channel.id == media_ch_id:
+        if message.channel.id in cfg.get("media_channels", []):
             has_attachment = len(message.attachments) > 0
-            has_media_link = any(ext in message.content.lower() for ext in ["http://", "https://", ".gif", ".mp4", ".png", ".jpg"])
+            has_media_link = any(ext in message.content.lower() for ext in ["http://", "https://", ".gif", ".mp4", ".png", ".jpg", ".webp"])
             if not (has_attachment or has_media_link):
                 try:
                     await message.delete()
-                    warn = await message.channel.send(f"⚠️ {message.author.mention}, this channel is for **media only** (images/videos/links)!")
+                    warn = await message.channel.send(f"⚠️ {message.author.mention}, this channel is for **media only**!")
                     await asyncio.sleep(4)
                     await warn.delete()
                     log_event(message.guild.name, "MEDIA-GUARD", f"Deleted text-only message from {message.author} in #{message.channel.name}", message.guild.id)

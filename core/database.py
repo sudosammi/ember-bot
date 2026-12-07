@@ -6,26 +6,30 @@ CONFIG_FILE = "config.json"
 DEFAULT_GUILD_CONFIG = {
     "console_channel_id": None,
     "log_channel_id": None,
-    "roles": {
-        "applicant": None,
-        "verified": None,
+    "autoroles": {
+        "human": None,
         "bot": None
     },
-    "channels": {
-        "verification": None,
-        "verification_vc": None,
-        "general": None,
-        "only_media": None,
-        "music_vc": None,
-        "intro": None,
-        "information": None,
-        "rules": None
+    "cmd_whitelist": {},
+    "immunity": {
+        "mod": [],
+        "ban": [],
+        "mute": [],
+        "kick": []
     },
+    "warnings": {},
+    "locked_channels": [],
+    "locked_vcs": [],
+    "listen_only_vcs": [],
+    "media_channels": [],
+    "verification_vc_id": None,
     "vc_managers": [],
+    "intro_channel_id": None,
     "intro_sticky_msg_id": None,
     "user_intros": {},
     "tickets": {},
-    "active_tickets": {}
+    "active_tickets": {},
+    "ticket_history": {}
 }
 
 def load_all_configs() -> dict:
@@ -50,7 +54,7 @@ def ensure_schema(cfg: dict) -> dict:
         elif isinstance(default_val, dict):
             for sub_k, sub_v in default_val.items():
                 if sub_k not in cfg[key]:
-                    cfg[key][sub_k] = sub_v
+                    cfg[key][sub_k] = json.loads(json.dumps(sub_v))
     return cfg
 
 def get_guild_config(guild_id: int) -> dict:
@@ -67,3 +71,10 @@ def update_guild_config(guild_id: int, new_config: dict) -> None:
     data = load_all_configs()
     data[str(guild_id)] = ensure_schema(new_config)
     save_all_configs(data)
+
+def reset_guild_config(guild_id: int) -> dict:
+    data = load_all_configs()
+    fresh = json.loads(json.dumps(DEFAULT_GUILD_CONFIG))
+    data[str(guild_id)] = fresh
+    save_all_configs(data)
+    return fresh

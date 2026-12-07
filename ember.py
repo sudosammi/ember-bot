@@ -1,12 +1,11 @@
 import os
 import asyncio
 import discord
-from discord import app_commands
 from discord.ext import commands
 from dotenv import load_dotenv
-from core.database import get_guild_config, update_guild_config
+from core.database import get_guild_config, update_guild_config, reset_guild_config
+from core.checks import is_admin
 from core.logger import log_event, register_bot_for_logs
-from core.permissions import apply_channel_rules
 
 load_dotenv()
 TOKEN = os.getenv("DISCORD_TOKEN")
@@ -17,24 +16,25 @@ intents.message_content = True
 intents.voice_states = True
 
 EXTENSIONS = [
+    "cogs.setup.permissions_mgr",
+    "cogs.setup.channel_tools",
+    "cogs.setup.role_tools",
+    "cogs.setup.manual_status",
     "cogs.system.auto_roles",
     "cogs.system.media_guard",
     "cogs.system.voice_keeper",
-    "cogs.community.intro_card",
-    "cogs.setup.set_role",
-    "cogs.setup.set_channel",
-    "cogs.setup.upgrade_status",
     "cogs.moderation.mute",
     "cogs.moderation.kick",
     "cogs.moderation.ban",
+    "cogs.moderation.warn",
     "cogs.moderation.purge",
-    "cogs.tickets.setticket",
-    "cogs.tickets.ticket_handler"
+    "cogs.community.intro_card",
+    "cogs.tickets.ticket_system"
 ]
 
 class EmberBot(commands.Bot):
     def __init__(self):
-        super().__init__(command_prefix=".", intents=intents, help_command=None)
+        super().__init__(command_prefix="?", intents=intents, help_command=None)
 
     async def setup_hook(self):
         register_bot_for_logs(self)
@@ -42,8 +42,10 @@ class EmberBot(commands.Bot):
             await self.load_extension(ext)
             print(f"[SYSTEM] Loaded: {ext}")
 
+        # Remove any old slash commands from Discord menu
+        self.tree.clear_commands(guild=None)
         await self.tree.sync()
-        print("[SYSTEM] Slash commands synced globally.")
+        print("[SYSTEM] Slash menu cleared. Pure '?' prefix mode active.")
 
 bot = EmberBot()
 
@@ -55,13 +57,21 @@ async def on_ready():
         activity=discord.Activity(type=discord.ActivityType.watching, name="Campfire Security 🔥")
     )
 
-@bot.tree.error
-async def on_app_command_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
-    if isinstance(error, app_commands.CheckFailure):
+@bot.event
+async def on_command_error(ctx: commands.Context, error: commands.CommandError):
+    # Silent ignore for unauthorized users / wrong channel / unknown commands
+    if isinstance(error, (commands.CheckFailure, commands.CommandNotFound)):
         return
-    guild_name = interaction.guild.name if interaction.guild else "DM"
-    guild_id = interaction.guild.id if interaction.guild else None
-    log_event(guild_name, "CMD-ERROR", f"/{interaction.command.name if interaction.command else 'unknown'}: {error}", guild_id)
+    if isinstance(error, commands.MissingRequiredArgument):
+        await ctx.send(f"⚠️ Missing argument: `{error.param.name}`. Type `?embermanual` for syntax.")
+        return
+    if isinstance(error, commands.BadArgument):
+        await ctx.send("⚠️ Invalid user/channel/role provided. Type `?embermanual` for syntax.")
+        return
+
+    guild_name = ctx.guild.name if ctx.guild else "DM"
+    guild_id = ctx.guild.id if ctx.guild else None
+    log_event(guild_name, "CMD-ERROR", f"?{ctx.command}: {error}", guild_id)
 
 async def _ensure_admin_channels(guild: discord.Guild, cfg: dict):
     overwrites = {
@@ -72,7 +82,7 @@ async def _ensure_admin_channels(guild: discord.Guild, cfg: dict):
             create_private_threads=False,
             send_messages_in_threads=False
         ),
-        guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, manage_channels=True)
+        guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, manage_channels=True, manage_messages=True)
     }
     for role in guild.roles:
         if role.permissions.administrator:
@@ -85,7 +95,7 @@ async def _ensure_admin_channels(guild: discord.Guild, cfg: dict):
         console_ch = await guild.create_text_channel(
             name="ember-console",
             overwrites=overwrites,
-            topic="🔥 Ember Administrative CLI. Slash commands work only here."
+            topic="🔥 Ember Administrative CLI (? prefix commands only)."
         )
 
     log_ch = guild.get_channel(cfg["log_channel_id"]) if cfg.get("log_channel_id") else None
@@ -104,19 +114,23 @@ async def _ensure_admin_channels(guild: discord.Guild, cfg: dict):
     return console_ch, log_ch
 
 @bot.command(name="setupember")
-@commands.has_permissions(administrator=True)
 async def setup_ember(ctx: commands.Context):
+    if ctx.guild is None or not isinstance(ctx.author, discord.Member) or not is_admin(ctx.author):
+        return
+
     guild = ctx.guild
     cfg = get_guild_config(guild.id)
     console_ch, log_ch = await _ensure_admin_channels(guild, cfg)
 
     log_event(guild.name, "INIT", f"Initialized #{console_ch.name} and #{log_ch.name} (v1.2.15)", guild.id)
     embed = discord.Embed(
-        title="🔥 Ember v1.2.15 Initialized",
+        title="🔥 Ember v1.2.15 Console Active",
         description=(
             f"**Console:** {console_ch.mention}\n"
             f"**Live Logs:** {log_ch.mention}\n\n"
-            "Run `/setrole`, `/setchannel`, `/vcmanager`, and `/emberstatus` inside `#ember-console`."
+            "• Type **`?embermanual`** inside `#ember-console` to see all `?` commands.\n"
+            "• Type **`?permaccess <cmd> <@role>`** to whitelist staff roles.\n"
+            "• Unauthorized users are silently ignored."
         ),
         color=discord.Color.orange()
     )
@@ -127,34 +141,21 @@ async def setup_ember(ctx: commands.Context):
         pass
 
 @bot.command(name="emberupgrade")
-@commands.has_permissions(administrator=True)
 async def ember_upgrade(ctx: commands.Context):
+    if ctx.guild is None or not isinstance(ctx.author, discord.Member) or not is_admin(ctx.author):
+        return
+
     guild = ctx.guild
     cfg = get_guild_config(guild.id)
     console_ch, log_ch = await _ensure_admin_channels(guild, cfg)
 
-    refreshed = 0
-    for ctype, ch_id in cfg["channels"].items():
-        if ch_id:
-            ch = guild.get_channel(ch_id)
-            if ch:
-                await apply_channel_rules(guild, cfg, ctype, ch)
-                refreshed += 1
-
-    ver_vc_id = cfg["channels"].get("verification_vc")
-    if ver_vc_id:
-        ver_vc = guild.get_channel(ver_vc_id)
-        voice_cog = bot.get_cog("VoiceKeeperCog")
-        if isinstance(ver_vc, discord.VoiceChannel) and voice_cog:
-            await voice_cog.connect_deafened(guild, ver_vc)
-
-    log_event(guild.name, "UPGRADE", "Upgraded server to v1.2.15 modular architecture", guild.id)
+    log_event(guild.name, "UPGRADE", "Migrated server to v1.2.15 '?' prefix architecture", guild.id)
     embed = discord.Embed(
         title="🚀 Ember v1.2.15 Upgrade Complete",
         description=(
             f"• Linked {console_ch.mention} & {log_ch.mention}\n"
-            f"• Refreshed permissions & thread-locks on `{refreshed}` channel(s)\n"
-            "• Ticket system is on hold for next step"
+            "• Switched to pure **`?`** prefix mode with silent unauthorized ignore\n"
+            "• Type **`?embermanual`** to view all available commands"
         ),
         color=discord.Color.green()
     )
@@ -164,26 +165,88 @@ async def ember_upgrade(ctx: commands.Context):
     except discord.HTTPException:
         pass
 
-@bot.event
-async def on_message(message: discord.Message):
-    if message.author.bot or message.guild is None:
+_ACTIVE_RESETS = set()
+
+@bot.command(name="reset")
+async def factory_reset(ctx: commands.Context):
+    if ctx.guild is None or not isinstance(ctx.author, discord.Member) or not is_admin(ctx.author):
         return
 
-    cfg = get_guild_config(message.guild.id)
-    if cfg.get("console_channel_id") and message.channel.id == cfg["console_channel_id"]:
-        if not message.content.strip().lower().startswith((".setupember", ".emberupgrade")):
-            try:
-                await message.delete()
-                warn = await message.channel.send(
-                    f"⚠️ {message.author.mention}, `#ember-console` is for `/` slash commands (and `.setupember` / `.emberupgrade`)."
-                )
-                await asyncio.sleep(4)
-                await warn.delete()
-            except (discord.Forbidden, discord.NotFound, discord.HTTPException):
-                pass
-            return
+    guild = ctx.guild
+    cfg = get_guild_config(guild.id)
+    console_id = cfg.get("console_channel_id")
 
-    await bot.process_commands(message)
+    if not console_id or ctx.channel.id != console_id:
+        return
+
+    if guild.id in _ACTIVE_RESETS:
+        return
+
+    _ACTIVE_RESETS.add(guild.id)
+    prompts = [
+        "⚠️ **RESET CONFIRMATION (1/3):** Really wipe ALL Ember settings, whitelists, immunity shields, tickets, and locks on this server? Reply **`y`** or **`n`** (20s).",
+        "⚠️ **RESET CONFIRMATION (2/3):** Are you really sure? This cannot be undone. Reply **`y`** or **`n`** (20s).",
+        "🚨 **FINAL CONFIRMATION (3/3):** Last check—really factory-reset everything Ember configured? Reply **`y`** or **`n`** (20s)."
+    ]
+
+    def check(m: discord.Message):
+        return (
+            m.author.id == ctx.author.id
+            and m.channel.id == ctx.channel.id
+            and m.content.strip().lower() in ("y", "n")
+        )
+
+    try:
+        for prompt in prompts:
+            await ctx.send(prompt)
+            try:
+                reply = await bot.wait_for("message", timeout=20.0, check=check)
+            except asyncio.TimeoutError:
+                await ctx.send("⏳ Reset timed out. No settings were changed.")
+                return
+
+            if reply.content.strip().lower() != "y":
+                await ctx.send("❌ Reset cancelled. All settings remain intact.")
+                return
+
+        if guild.voice_client:
+            try:
+                await guild.voice_client.disconnect(force=True)
+            except Exception:
+                pass
+
+        for cid in cfg.get("locked_channels", []):
+            ch = guild.get_channel(cid)
+            if isinstance(ch, discord.TextChannel):
+                try:
+                    await ch.set_permissions(
+                        guild.default_role,
+                        send_messages=None,
+                        create_public_threads=None,
+                        create_private_threads=None,
+                        send_messages_in_threads=None
+                    )
+                except discord.Forbidden:
+                    pass
+
+        for vid in cfg.get("locked_vcs", []) + cfg.get("listen_only_vcs", []):
+            vc = guild.get_channel(vid)
+            if isinstance(vc, discord.VoiceChannel):
+                try:
+                    await vc.set_permissions(guild.default_role, connect=None, speak=None, use_voice_activation=None)
+                except discord.Forbidden:
+                    pass
+
+        fresh = reset_guild_config(guild.id)
+        fresh["console_channel_id"] = ctx.channel.id
+        if cfg.get("log_channel_id") and guild.get_channel(cfg["log_channel_id"]):
+            fresh["log_channel_id"] = cfg["log_channel_id"]
+        update_guild_config(guild.id, fresh)
+
+        log_event(guild.name, "FACTORY-RESET", f"All server settings wiped by {ctx.author}", guild.id)
+        await ctx.send("💥 **Factory Reset Complete!** All Ember settings, roles, whitelists, shields, tickets, and locks have been reset.")
+    finally:
+        _ACTIVE_RESETS.discard(guild.id)
 
 if __name__ == "__main__":
     if not TOKEN:

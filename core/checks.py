@@ -1,33 +1,55 @@
 import discord
+from discord.ext import commands
 from core.database import get_guild_config
 
-async def is_console_channel(interaction: discord.Interaction) -> bool:
-    if interaction.guild is None:
-        return False
-    cfg = get_guild_config(interaction.guild.id)
-    console_id = cfg.get("console_channel_id")
+def is_admin(member: discord.Member) -> bool:
+    return member.id == member.guild.owner_id or member.guild_permissions.administrator
 
-    if not console_id:
-        await interaction.response.send_message(
-            "⚠️ Ember console is not initialized yet. An administrator must run `.setupember` first.",
-            ephemeral=True
-        )
-        return False
+def ember_perm(cmd_key: str, admin_only: bool = False):
+    """
+    Silent check:
+    - Command must be run inside #ember-console
+    - Admins always pass
+    - Non-admins pass only if not admin_only AND one of their roles is in cmd_whitelist[cmd_key]
+    - Returns False silently so bot ignores unauthorized users completely
+    """
+    async def predicate(ctx: commands.Context) -> bool:
+        if ctx.guild is None or not isinstance(ctx.author, discord.Member):
+            return False
 
-    if interaction.channel_id != console_id:
-        await interaction.response.send_message(
-            f"🔒 **Access Denied:** Ember commands can only be executed inside <#{console_id}>.",
-            ephemeral=True
-        )
-        return False
+        cfg = get_guild_config(ctx.guild.id)
+        console_id = cfg.get("console_channel_id")
+        if not console_id or ctx.channel.id != console_id:
+            return False
 
-    return True
+        if is_admin(ctx.author):
+            return True
 
-def can_moderate_target(interaction: discord.Interaction, target: discord.Member) -> str | None:
-    if target.id == interaction.guild.owner_id:
+        if admin_only:
+            return False
+
+        allowed_roles = cfg.get("cmd_whitelist", {}).get(cmd_key, [])
+        user_role_ids = {r.id for r in ctx.author.roles}
+        return any(rid in user_role_ids for rid in allowed_roles)
+
+    return commands.check(predicate)
+
+def check_target_immunity(ctx: commands.Context, target: discord.Member, action: str) -> str | None:
+    """Checks hierarchy + ?modwl + ?banwl / ?mutewl / ?kickwl shields."""
+    if target.id == ctx.guild.owner_id:
         return "❌ Cannot moderate the server owner."
-    if target.top_role >= interaction.guild.me.top_role:
-        return "❌ Cannot moderate this member due to bot role hierarchy."
-    if interaction.user.id != interaction.guild.owner_id and target.top_role >= interaction.user.top_role:
-        return "❌ You cannot moderate a member with an equal or higher role than yours."
+    if target.top_role >= ctx.guild.me.top_role:
+        return "❌ Target's top role is equal or higher than Ember's role."
+    if not is_admin(ctx.author) and target.top_role >= ctx.author.top_role:
+        return "❌ Target has an equal or higher role than you."
+
+    cfg = get_guild_config(ctx.guild.id)
+    imm = cfg.get("immunity", {})
+    uid = target.id
+
+    if uid in imm.get("mod", []):
+        return f"🛡️ **{target}** is protected by **Mod Bypass (`?modwl`)**."
+    if action in ("ban", "mute", "kick") and uid in imm.get(action, []):
+        return f"🛡️ **{target}** is protected by **`?{action}wl`**."
+
     return None
