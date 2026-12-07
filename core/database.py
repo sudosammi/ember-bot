@@ -30,7 +30,8 @@ DEFAULT_GUILD_CONFIG = {
     "user_intros": {},
     "tickets": {},
     "active_tickets": {},
-    "ticket_history": {}
+    "ticket_history": {},
+    "ticket_editors": []
 }
 
 def load_all_configs() -> dict:

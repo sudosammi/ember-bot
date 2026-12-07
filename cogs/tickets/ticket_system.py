@@ -7,7 +7,183 @@ from core.database import get_guild_config, update_guild_config
 from core.checks import ember_perm, is_owner
 from core.logger import log_event
 
-# --- INSIDE-TICKET DYNAMIC ACTION HANDLER ---
+
+def _can_edit_ticket_panel(user: discord.Member, guild: discord.Guild, panel: dict) -> bool:
+    if user.id == guild.owner_id:
+        return True
+    if panel and user.id == panel.get("creator_id"):
+        return True
+    cfg = get_guild_config(guild.id)
+    if user.id in cfg.get("ticket_editors", []):
+        return True
+    return False
+
+
+async def _refresh_panel_message(guild: discord.Guild, panel_key: str, panel: dict, include_edit_btn: bool = True):
+    ch = guild.get_channel(panel["channel_id"])
+    if not isinstance(ch, discord.TextChannel):
+        return
+    try:
+        msg = await ch.fetch_message(panel["msg_id"])
+    except (discord.NotFound, discord.HTTPException):
+        return
+
+    embed = discord.Embed(
+        title=panel.get("panel_title", "🎫 Support & Verification Ticket"),
+        description=panel.get("panel_desc", "Click the button below to open a private ticket with our team."),
+        color=discord.Color.orange()
+    )
+
+    view = discord.ui.View(timeout=None)
+    btn_style = discord.ButtonStyle.success if (panel.get("give_role_id") or panel.get("remove_role_id")) else discord.ButtonStyle.primary
+    view.add_item(
+        discord.ui.Button(
+            label=panel.get("button_label", "🎫 Open Ticket")[:80],
+            style=btn_style,
+            custom_id=f"ember_tkt_open:{panel_key}"
+        )
+    )
+    if include_edit_btn:
+        view.add_item(
+            discord.ui.Button(
+                label="⚙️ Edit Panel",
+                style=discord.ButtonStyle.secondary,
+                custom_id=f"ember_tkt_edit:{panel_key}"
+            )
+        )
+    await msg.edit(embed=embed, view=view)
+
+
+# --- MODALS FOR EDITING PANEL ---
+class EditTextsModal(discord.ui.Modal, title="📝 Edit Ticket Panel Texts"):
+    panel_title = discord.ui.TextInput(label="Public Panel Title", max_length=100, required=True)
+    panel_desc = discord.ui.TextInput(label="Public Panel Message", style=discord.TextStyle.paragraph, max_length=1000, required=True)
+    button_label = discord.ui.TextInput(label="Button Text (e.g. 👋 Say Hi to Verify)", max_length=80, required=True)
+    category_name = discord.ui.TextInput(label="Ticket Category Name (e.g. Verification)", max_length=40, required=True)
+    welcome_msg = discord.ui.TextInput(label="Inside-Ticket Welcome Msg (use {user})", style=discord.TextStyle.paragraph, max_length=1000, required=True)
+
+    def __init__(self, panel_key: str, panel: dict):
+        super().__init__()
+        self.panel_key = panel_key
+        self.panel_title.default = panel.get("panel_title", "🎫 Support Ticket")
+        self.panel_desc.default = panel.get("panel_desc", "Click below to open a ticket.")
+        self.button_label.default = panel.get("button_label", "🎫 Open Ticket")
+        self.category_name.default = panel.get("category", "Ticket")
+        self.welcome_msg.default = panel.get("welcome_msg", "Hello {user}! Staff will assist you shortly.")
+
+    async def on_submit(self, interaction: discord.Interaction):
+        cfg = get_guild_config(interaction.guild.id)
+        panel = cfg.get("tickets", {}).get(self.panel_key)
+        if not panel:
+            await interaction.response.send_message("⚠️ Panel not found.", ephemeral=True)
+            return
+
+        panel["panel_title"] = self.panel_title.value.strip()
+        panel["panel_desc"] = self.panel_desc.value.strip()
+        panel["button_label"] = self.button_label.value.strip()
+        panel["category"] = self.category_name.value.strip()
+        panel["welcome_msg"] = self.welcome_msg.value.strip()
+        update_guild_config(interaction.guild.id, cfg)
+
+        await _refresh_panel_message(interaction.guild, self.panel_key, panel, include_edit_btn=True)
+        await interaction.response.send_message("✅ Panel texts & button updated!", ephemeral=True)
+
+
+class StaffRolesSelectView(discord.ui.View):
+    def __init__(self, panel_key: str):
+        super().__init__(timeout=60)
+        self.panel_key = panel_key
+
+    @discord.ui.select(cls=discord.ui.RoleSelect, placeholder="Select Staff/Viewer roles for this ticket...", min_values=1, max_values=5)
+    async def select_staff(self, interaction: discord.Interaction, select: discord.ui.RoleSelect):
+        cfg = get_guild_config(interaction.guild.id)
+        panel = cfg.get("tickets", {}).get(self.panel_key)
+        if not panel:
+            await interaction.response.edit_message(content="⚠️ Panel not found.", view=None)
+            return
+
+        rids = [r.id for r in select.values]
+        panel["access_role_ids"] = rids
+        panel["mention_role_ids"] = rids
+        panel["action_role_ids"] = rids
+        update_guild_config(interaction.guild.id, cfg)
+
+        names = ", ".join(r.name for r in select.values)
+        await interaction.response.edit_message(content=f"✅ Staff & Approver roles set to: **{names}**", view=None)
+
+
+class RoleSwapSelectView(discord.ui.View):
+    def __init__(self, panel_key: str):
+        super().__init__(timeout=60)
+        self.panel_key = panel_key
+
+    @discord.ui.select(cls=discord.ui.RoleSelect, placeholder="1. Select Role to GIVE on Approve (e.g. Camper)", min_values=0, max_values=1, row=0)
+    async def select_give(self, interaction: discord.Interaction, select: discord.ui.RoleSelect):
+        cfg = get_guild_config(interaction.guild.id)
+        panel = cfg.get("tickets", {}).get(self.panel_key)
+        if panel:
+            panel["give_role_id"] = select.values[0].id if select.values else None
+            update_guild_config(interaction.guild.id, cfg)
+            await _refresh_panel_message(interaction.guild, self.panel_key, panel, include_edit_btn=True)
+        await interaction.response.send_message(
+            f"✅ Give Role set to: **{select.values[0].name if select.values else 'None'}**",
+            ephemeral=True
+        )
+
+    @discord.ui.select(cls=discord.ui.RoleSelect, placeholder="2. Select Role to REMOVE on Approve (e.g. Applicant)", min_values=0, max_values=1, row=1)
+    async def select_remove(self, interaction: discord.Interaction, select: discord.ui.RoleSelect):
+        cfg = get_guild_config(interaction.guild.id)
+        panel = cfg.get("tickets", {}).get(self.panel_key)
+        if panel:
+            panel["remove_role_id"] = select.values[0].id if select.values else None
+            update_guild_config(interaction.guild.id, cfg)
+            await _refresh_panel_message(interaction.guild, self.panel_key, panel, include_edit_btn=True)
+        await interaction.response.send_message(
+            f"✅ Remove Role set to: **{select.values[0].name if select.values else 'None'}**",
+            ephemeral=True
+        )
+
+
+class PanelEditorMenuView(discord.ui.View):
+    def __init__(self, panel_key: str):
+        super().__init__(timeout=120)
+        self.panel_key = panel_key
+
+    @discord.ui.button(label="📝 Edit Texts & Button", style=discord.ButtonStyle.primary, row=0)
+    async def edit_texts(self, interaction: discord.Interaction, button: discord.ui.Button):
+        cfg = get_guild_config(interaction.guild.id)
+        panel = cfg.get("tickets", {}).get(self.panel_key)
+        if not panel:
+            await interaction.response.send_message("⚠️ Panel not found.", ephemeral=True)
+            return
+        await interaction.response.send_modal(EditTextsModal(self.panel_key, panel))
+
+    @discord.ui.button(label="👀 Select Staff Roles", style=discord.ButtonStyle.secondary, row=0)
+    async def edit_staff(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_message(
+            "Select which roles can see, ping, and approve/close these tickets:",
+            view=StaffRolesSelectView(self.panel_key),
+            ephemeral=True
+        )
+
+    @discord.ui.button(label="🎭 Verification Role Swap", style=discord.ButtonStyle.secondary, row=1)
+    async def edit_roleswap(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_message(
+            "Optional: Choose roles to **Give** and **Remove** when staff clicks **✅ Approve**:",
+            view=RoleSwapSelectView(self.panel_key),
+            ephemeral=True
+        )
+
+    @discord.ui.button(label="✅ Done (Hide Edit Button)", style=discord.ButtonStyle.success, row=1)
+    async def finish_edit(self, interaction: discord.Interaction, button: discord.ui.Button):
+        cfg = get_guild_config(interaction.guild.id)
+        panel = cfg.get("tickets", {}).get(self.panel_key)
+        if panel:
+            await _refresh_panel_message(interaction.guild, self.panel_key, panel, include_edit_btn=False)
+        await interaction.response.edit_message(content="🎉 Ticket panel published cleanly! (Use `?editticket` anytime to re-open editor).", view=None)
+
+
+# --- MAIN TICKET COG ---
 class TicketSystemCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -27,17 +203,28 @@ class TicketSystemCog(commands.Cog):
             return
         cid = interaction.data.get("custom_id", "")
 
-        # 1. PUBLIC PANEL BUTTON CLICK -> OPEN TICKET
-        if cid.startswith("ember_tkt_open:"):
-            _, panel_key, btn_idx_str = cid.split(":", 2)
-            await self._handle_open_ticket(interaction, panel_key, int(btn_idx_str))
+        if cid.startswith("ember_tkt_edit:"):
+            panel_key = cid.split(":", 1)[1]
+            cfg = get_guild_config(interaction.guild.id)
+            panel = cfg.get("tickets", {}).get(panel_key)
+            if not panel or not _can_edit_ticket_panel(interaction.user, interaction.guild, panel):
+                await interaction.response.send_message("🔒 Only the panel creator, Owner, or `?wlticket` users can edit this panel.", ephemeral=True)
+                return
+            await interaction.response.send_message(
+                f"⚙️ **Editing Ticket Panel (`{panel.get('category', 'Ticket')}`):**",
+                view=PanelEditorMenuView(panel_key),
+                ephemeral=True
+            )
 
-        # 2. INSIDE-TICKET ACTION BUTTON CLICK -> APPROVE / CLOSE
+        elif cid.startswith("ember_tkt_open:"):
+            panel_key = cid.split(":", 1)[1]
+            await self._handle_open_ticket(interaction, panel_key)
+
         elif cid.startswith("ember_tkt_act:"):
             _, action_type = cid.split(":", 1)
             await self._handle_ticket_action(interaction, action_type)
 
-    async def _handle_open_ticket(self, interaction: discord.Interaction, panel_key: str, btn_idx: int):
+    async def _handle_open_ticket(self, interaction: discord.Interaction, panel_key: str):
         guild = interaction.guild
         user = interaction.user
         cfg = get_guild_config(guild.id)
@@ -49,7 +236,6 @@ class TicketSystemCog(commands.Cog):
 
         await interaction.response.defer(ephemeral=True)
 
-        # Prevent duplicate open ticket for same panel
         for ch_id_str, tdata in list(cfg.get("active_tickets", {}).items()):
             if tdata.get("user_id") == user.id and tdata.get("panel_key") == panel_key:
                 existing = guild.get_channel(int(ch_id_str))
@@ -58,9 +244,7 @@ class TicketSystemCog(commands.Cog):
                     return
                 del cfg["active_tickets"][ch_id_str]
 
-        btn_label = panel["panel_buttons"][btn_idx] if btn_idx < len(panel["panel_buttons"]) else "Ticket"
         access_role_ids = panel.get("access_role_ids", [])
-
         overwrites = {
             guild.default_role: discord.PermissionOverwrite(
                 view_channel=False,
@@ -86,50 +270,45 @@ class TicketSystemCog(commands.Cog):
             if role.permissions.administrator:
                 overwrites[role] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
 
-        cat_slug = "".join(c for c in panel["category"].lower() if c.isalnum())[:10] or "ticket"
+        cat_slug = "".join(c for c in panel.get("category", "ticket").lower() if c.isalnum())[:10] or "ticket"
         safe_name = f"{cat_slug}-{user.name.lower()[:12]}"
         ticket_ch = await guild.create_text_channel(
             name=safe_name,
             category=interaction.channel.category,
             overwrites=overwrites,
-            topic=f"[{panel['category']}] Ticket for {user} ({user.id})"
+            topic=f"[{panel.get('category', 'Ticket')}] Ticket for {user} ({user.id})"
         )
 
         opened_at = datetime.now().strftime("%Y-%m-%d %H:%M")
         cfg["active_tickets"][str(ticket_ch.id)] = {
             "user_id": user.id,
             "panel_key": panel_key,
-            "category": panel["category"],
-            "button_clicked": btn_label,
+            "category": panel.get("category", "Ticket"),
             "opened_at": opened_at,
             "action_role_ids": panel.get("action_role_ids", []),
             "give_role_id": panel.get("give_role_id"),
             "remove_role_id": panel.get("remove_role_id")
         }
 
-        # Log into user's ticket history
         hist_list = cfg.setdefault("ticket_history", {}).setdefault(str(user.id), [])
         hist_list.append({
             "channel": ticket_ch.name,
-            "category": panel["category"],
-            "button": btn_label,
+            "category": panel.get("category", "Ticket"),
+            "button": panel.get("button_label", "Open Ticket"),
             "opened_at": opened_at,
             "status": "Open",
             "handled_by": "—"
         })
         update_guild_config(guild.id, cfg)
 
-        # Build inside-ticket action buttons
         view = discord.ui.View(timeout=None)
-        for act_btn in panel.get("inside_buttons", ["✅ Approve", "🔒 Close"]):
-            is_approve = any(k in act_btn.lower() for k in ("approve", "accept", "verify", "✅"))
-            style = discord.ButtonStyle.success if is_approve else discord.ButtonStyle.danger
-            act_code = "approve" if is_approve else "close"
-            view.add_item(discord.ui.Button(label=act_btn[:80], style=style, custom_id=f"ember_tkt_act:{act_code}"))
+        if panel.get("give_role_id") or panel.get("remove_role_id"):
+            view.add_item(discord.ui.Button(label="✅ Approve & Verify", style=discord.ButtonStyle.success, custom_id="ember_tkt_act:approve"))
+        view.add_item(discord.ui.Button(label="🔒 Close Ticket", style=discord.ButtonStyle.danger, custom_id="ember_tkt_act:close"))
 
         welcome_txt = panel.get("welcome_msg", "Hello {user}!").replace("{user}", user.mention)
         embed = discord.Embed(
-            title=f"🎫 {panel['category']} — {btn_label}",
+            title=f"🎫 {panel.get('category', 'Ticket')}",
             description=welcome_txt,
             color=discord.Color.orange()
         )
@@ -137,7 +316,7 @@ class TicketSystemCog(commands.Cog):
         content_ping = f"{user.mention} {mention_roles}".strip()
 
         await ticket_ch.send(content=content_ping, embed=embed, view=view)
-        log_event(guild.name, "TICKET-OPEN", f"[{panel['category']}] Opened #{ticket_ch.name} for {user} ({btn_label})", guild.id)
+        log_event(guild.name, "TICKET-OPEN", f"[{panel.get('category', 'Ticket')}] Opened #{ticket_ch.name} for {user}", guild.id)
         await interaction.followup.send(f"✅ Ticket created: {ticket_ch.mention}", ephemeral=True)
 
     async def _handle_ticket_action(self, interaction: discord.Interaction, action_type: str):
@@ -154,7 +333,7 @@ class TicketSystemCog(commands.Cog):
         can_click = is_owner(interaction.user) or any(rid in user_rids for rid in allowed_rids)
 
         if not can_click:
-            await interaction.response.send_message("🔒 You do not have permission to click ticket action buttons.", ephemeral=True)
+            await interaction.response.send_message("🔒 You do not have permission to handle this ticket.", ephemeral=True)
             return
 
         await interaction.response.defer()
@@ -184,7 +363,6 @@ class TicketSystemCog(commands.Cog):
                 await interaction.followup.send("❌ Role hierarchy error! Move Ember's role higher.")
                 return
 
-        # Update ticket history record
         status_label = "Approved" if action_type == "approve" else "Closed"
         for entry in reversed(cfg.get("ticket_history", {}).get(str(target_uid), [])):
             if entry.get("status") == "Open":
@@ -196,157 +374,124 @@ class TicketSystemCog(commands.Cog):
         update_guild_config(guild.id, cfg)
 
         log_event(guild.name, f"TICKET-{status_label.upper()}", f"#{interaction.channel.name} {status_label} by {interaction.user}", guild.id)
-        await interaction.followup.send(f"✅ Ticket **{status_label}** by {interaction.user.mention}. Closing in 4 seconds...")
+        await interaction.followup.send(f"✅ Ticket **{status_label}**. Closing in 4 seconds...")
         await asyncio.sleep(4)
         try:
             await interaction.channel.delete(reason=f"Ticket {status_label}")
         except discord.NotFound:
             pass
 
-    # --- INTERACTIVE STEP-BY-STEP ?setticket WIZARD ---
-    @commands.hybrid_command(name="setticket")
-    @ember_perm("setticket", console_only=True)
-    async def set_ticket_wizard(self, ctx: commands.Context):
-        def check(m: discord.Message):
-            return m.author.id == ctx.author.id and m.channel.id == ctx.channel.id
-
-        async def ask(prompt: str, timeout: float = 90.0) -> discord.Message | None:
-            await ctx.send(prompt)
-            try:
-                msg = await self.bot.wait_for("message", timeout=timeout, check=check)
-                if msg.content.strip().lower() == "cancel":
-                    await ctx.send("❌ Ticket setup cancelled.")
-                    return None
-                return msg
-            except asyncio.TimeoutError:
-                await ctx.send("⏳ Ticket setup timed out.")
-                return None
-
-        # Step 1: Category / Type
-        m1 = await ask("🎫 **Step 1/7 — Ticket Category:** Enter a name for this ticket type (e.g. `Verification`, `Raise Help`, `Staff Apply`) or type `cancel`:")
-        if not m1:
+    # --- DEPLOY DUMMY TICKET PANEL (?setticket [#channel]) ---
+    @commands.hybrid_command(name="setticket", description="Deploy an editable ticket panel in the current or chosen channel")
+    async def set_ticket_dummy(self, ctx: commands.Context, channel: discord.TextChannel | None = None):
+        if ctx.guild is None or not isinstance(ctx.author, discord.Member):
             return
-        category_name = m1.content.strip()
-
-        # Step 2: Target Panel Channel
-        m2 = await ask("📺 **Step 2/7 — Panel Channel:** Mention the `#channel` where the public ticket button(s) should be posted:")
-        if not m2 or not m2.channel_mentions:
-            await ctx.send("❌ No valid `#channel` mentioned. Setup cancelled.")
-            return
-        panel_channel = m2.channel_mentions[0]
-
-        # Step 3: Roles who can SEE the ticket
-        m3 = await ask("👀 **Step 3/7 — Ticket View Roles:** Mention all `@roles` who can view and reply inside the ticket (e.g. `@Staff @Mod`):")
-        if not m3:
-            return
-        access_role_ids = [r.id for r in m3.role_mentions]
-
-        # Step 4: Public Panel Embed Title & Message
-        m4 = await ask("📝 **Step 4/7 — Public Panel Message:** Write the public message as `Title | Description` (e.g. `🏕️ Campfire Verification | Click below to verify yourself!`):")
-        if not m4:
-            return
-        parts = [p.strip() for p in m4.content.split("|", 1)]
-        panel_title = parts[0]
-        panel_desc = parts[1] if len(parts) > 1 else parts[0]
-
-        # Step 5: Public Panel Buttons (comma separated)
-        m5 = await ask("🔘 **Step 5/7 — Public Buttons (1 to 5):** Write button labels separated by commas `,` (e.g. `👋 Say Hi to Verify, 📩 Need Help`):")
-        if not m5:
-            return
-        panel_buttons = [b.strip() for b in m5.content.split(",") if b.strip()][:5]
-        if not panel_buttons:
-            panel_buttons = ["🎫 Open Ticket"]
-
-        # Step 6: Inside-Ticket Welcome Message & Ping Roles
-        m6 = await ask("💬 **Step 6/7 — Inside-Ticket Message & Mentions:** Write the welcome message inside the ticket (`{user}` supported) and mention any `@roles` to ping (e.g. `Welcome {user}! @Staff will assist you.`):")
-        if not m6:
-            return
-        welcome_msg = m6.content.strip()
-        mention_role_ids = [r.id for r in m6.role_mentions]
-
-        # Step 7: Inside-Ticket Buttons, Clicker Roles & Optional Role Swap
-        m7 = await ask(
-            "⚙️ **Step 7/7 — Inside Buttons, Approver Roles & Optional Role Swap:**\n"
-            "Send in format: `Button1, Button2 | @ApproverRole | @GiveRole (optional) | @RemoveRole (optional)`\n"
-            "• Example (Verification): `✅ Approve, 🔒 Close | @Staff | @Camper | @Applicant`\n"
-            "• Example (Normal Help): `🔒 Close | @Helper`"
-        )
-        if not m7:
-            return
-
-        s7_parts = [p.strip() for p in m7.content.split("|")]
-        inside_buttons = [b.strip() for b in s7_parts[0].split(",") if b.strip()][:5] or ["✅ Approve", "🔒 Close"]
-        action_role_ids = [r.id for r in m7.role_mentions] if m7.role_mentions else access_role_ids
-
-        # Parse optional give_role and remove_role from segments 2 and 3
-        give_role_id = None
-        remove_role_id = None
-        if len(s7_parts) > 2:
-            for r in ctx.guild.roles:
-                if f"<@&{r.id}>" in s7_parts[2]:
-                    give_role_id = r.id
-                    break
-        if len(s7_parts) > 3:
-            for r in ctx.guild.roles:
-                if f"<@&{r.id}>" in s7_parts[3]:
-                    remove_role_id = r.id
-                    break
-
-        # Deploy Panel
-        panel_key = f"tkt_{panel_channel.id}_{int(time.time())}"
-        view = discord.ui.View(timeout=None)
-        for idx, lbl in enumerate(panel_buttons):
-            view.add_item(
-                discord.ui.Button(
-                    label=lbl[:80],
-                    style=discord.ButtonStyle.primary,
-                    custom_id=f"ember_tkt_open:{panel_key}:{idx}"
-                )
-            )
-
-        embed = discord.Embed(title=panel_title, description=panel_desc, color=discord.Color.orange())
-        msg = await panel_channel.send(embed=embed, view=view)
 
         cfg = get_guild_config(ctx.guild.id)
-        cfg.setdefault("tickets", {})[panel_key] = {
-            "category": category_name,
-            "channel_id": panel_channel.id,
-            "msg_id": msg.id,
-            "access_role_ids": access_role_ids,
-            "mention_role_ids": mention_role_ids,
-            "action_role_ids": action_role_ids,
-            "panel_title": panel_title,
-            "panel_desc": panel_desc,
-            "panel_buttons": panel_buttons,
-            "welcome_msg": welcome_msg,
-            "inside_buttons": inside_buttons,
-            "give_role_id": give_role_id,
-            "remove_role_id": remove_role_id
+        allowed_roles = cfg.get("cmd_whitelist", {}).get("setticket", [])
+        user_rids = {r.id for r in ctx.author.roles}
+        can_create = (
+            is_owner(ctx.author)
+            or ctx.author.id in cfg.get("ticket_editors", [])
+            or any(rid in user_rids for rid in allowed_roles)
+        )
+        if not can_create:
+            return
+
+        target_ch = channel or ctx.channel
+        panel_key = f"tkt_{target_ch.id}_{int(time.time())}"
+
+        panel_data = {
+            "creator_id": ctx.author.id,
+            "channel_id": target_ch.id,
+            "msg_id": 0,
+            "category": "Support",
+            "button_label": "🎫 Open Ticket",
+            "panel_title": "🎫 Support & Verification",
+            "panel_desc": "Click the button below to open a private ticket with our team.",
+            "welcome_msg": "Hello {user}! Please explain how we can help you.",
+            "access_role_ids": [],
+            "mention_role_ids": [],
+            "action_role_ids": [],
+            "give_role_id": None,
+            "remove_role_id": None
         }
+
+        embed = discord.Embed(
+            title=panel_data["panel_title"],
+            description=panel_data["panel_desc"],
+            color=discord.Color.orange()
+        )
+        view = discord.ui.View(timeout=None)
+        view.add_item(discord.ui.Button(label=panel_data["button_label"], style=discord.ButtonStyle.primary, custom_id=f"ember_tkt_open:{panel_key}"))
+        view.add_item(discord.ui.Button(label="⚙️ Edit Panel", style=discord.ButtonStyle.secondary, custom_id=f"ember_tkt_edit:{panel_key}"))
+
+        msg = await target_ch.send(embed=embed, view=view)
+        panel_data["msg_id"] = msg.id
+
+        cfg.setdefault("tickets", {})[panel_key] = panel_data
         update_guild_config(ctx.guild.id, cfg)
 
-        log_event(ctx.guild.name, "SETUP", f"Deployed '{category_name}' ticket panel in #{panel_channel.name} [by {ctx.author}]", ctx.guild.id)
-        await ctx.send(f"🎉 **{category_name}** ticket panel deployed in {panel_channel.mention} with `{len(panel_buttons)}` button(s)!")
+        log_event(ctx.guild.name, "SETUP", f"Deployed dummy ticket panel in #{target_ch.name} [by {ctx.author}]", ctx.guild.id)
+        if target_ch.id != ctx.channel.id:
+            await ctx.send(f"✅ Dummy ticket panel deployed in {target_ch.mention}. Click **⚙️ Edit Panel** on it to customize.")
+        elif ctx.interaction:
+            await ctx.send("✅ Dummy ticket panel created! Click **⚙️ Edit Panel** to customize.", delete_after=6)
 
-    @commands.hybrid_command(name="tickethistory")
+    @commands.hybrid_command(name="editticket", description="Re-enable the Edit button on ticket panels in a channel")
+    async def edit_ticket_restore(self, ctx: commands.Context, channel: discord.TextChannel | None = None):
+        if ctx.guild is None or not isinstance(ctx.author, discord.Member):
+            return
+        target_ch = channel or ctx.channel
+        cfg = get_guild_config(ctx.guild.id)
+        restored = 0
+        for pkey, pdata in cfg.get("tickets", {}).items():
+            if pdata.get("channel_id") == target_ch.id and _can_edit_ticket_panel(ctx.author, ctx.guild, pdata):
+                await _refresh_panel_message(ctx.guild, pkey, pdata, include_edit_btn=True)
+                restored += 1
+        if restored:
+            await ctx.send(f"⚙️ Restored **Edit Panel** button on `{restored}` panel(s) in {target_ch.mention}.")
+
+    @commands.hybrid_command(name="wlticket", description="[Owner] Whitelist a user to create and edit ticket panels")
+    @ember_perm("wlticket", admin_only=True, console_only=False)
+    async def wl_ticket_user(self, ctx: commands.Context, member: discord.Member):
+        cfg = get_guild_config(ctx.guild.id)
+        editors = cfg.setdefault("ticket_editors", [])
+        if member.id not in editors:
+            editors.append(member.id)
+            update_guild_config(ctx.guild.id, cfg)
+        log_event(ctx.guild.name, "WL-TICKET", f"Whitelisted {member} for ticket panels [by {ctx.author}]", ctx.guild.id)
+        await ctx.send("🛡️ User ticket whitelisted successfully.")
+
+    @commands.hybrid_command(name="unwlticket", description="[Owner] Remove a user from ticket panel editors")
+    @ember_perm("unwlticket", admin_only=True, console_only=False)
+    async def unwl_ticket_user(self, ctx: commands.Context, member: discord.Member):
+        cfg = get_guild_config(ctx.guild.id)
+        editors = cfg.get("ticket_editors", [])
+        if member.id in editors:
+            editors.remove(member.id)
+            update_guild_config(ctx.guild.id, cfg)
+        log_event(ctx.guild.name, "UNWL-TICKET", f"Removed {member} from ticket editors [by {ctx.author}]", ctx.guild.id)
+        await ctx.send("🗑️ User removed from ticket whitelist.")
+
+    @commands.hybrid_command(name="tickethistory", description="View ticket history of a member")
     @ember_perm("tickethistory")
     async def ticket_history(self, ctx: commands.Context, member: discord.Member):
         cfg = get_guild_config(ctx.guild.id)
         records = cfg.get("ticket_history", {}).get(str(member.id), [])
 
         if not records:
-            await ctx.send(f"📂 No ticket history found for {member.mention}.")
+            await ctx.send(f"📂 No ticket history found for **{member.name}**.")
             return
 
         lines = []
         for idx, rec in enumerate(records[-15:], 1):
             lines.append(
-                f"`#{idx}` **[{rec['category']}]** `{rec['channel']}` • Button: *{rec['button']}*\n"
-                f"   ↳ Opened: `{rec['opened_at']}` | Status: **{rec['status']}** | By: `{rec['handled_by']}`"
+                f"`#{idx}` **[{rec['category']}]** `{rec['channel']}` • Opened: `{rec['opened_at']}` • **{rec['status']}** *(by {rec['handled_by']})*"
             )
 
         embed = discord.Embed(
-            title=f"📜 Ticket History — {member.display_name} (Total: {len(records)})",
+            title=f"📜 Ticket History — {member.name} (Total: {len(records)})",
             description="\n".join(lines),
             color=discord.Color.orange()
         )
