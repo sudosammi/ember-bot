@@ -28,7 +28,8 @@ EXTENSIONS = [
     "cogs.moderation.kick",
     "cogs.moderation.ban",
     "cogs.moderation.purge",
-    "cogs.tickets.setticket"
+    "cogs.tickets.setticket",
+    "cogs.tickets.ticket_handler"
 ]
 
 class EmberBot(commands.Bot):
