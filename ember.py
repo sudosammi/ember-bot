@@ -42,10 +42,9 @@ class EmberBot(commands.Bot):
             await self.load_extension(ext)
             print(f"[SYSTEM] Loaded: {ext}")
 
-        # Remove any old slash commands from Discord menu
-        self.tree.clear_commands(guild=None)
+        # Sync hybrid commands so both '?' prefix and '/' slash menu work
         await self.tree.sync()
-        print("[SYSTEM] Slash menu cleared. Pure '?' prefix mode active.")
+        print("[SYSTEM] Hybrid '?' and '/' slash commands synced globally.")
 
 bot = EmberBot()
 
@@ -56,6 +55,12 @@ async def on_ready():
     await bot.change_presence(
         activity=discord.Activity(type=discord.ActivityType.watching, name="Campfire Security 🔥")
     )
+    for g in bot.guilds:
+        try:
+            bot.tree.copy_global_to(guild=g)
+            await bot.tree.sync(guild=g)
+        except Exception:
+            pass
 
 @bot.event
 async def on_command_error(ctx: commands.Context, error: commands.CommandError):

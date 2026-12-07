@@ -204,7 +204,7 @@ class TicketSystemCog(commands.Cog):
             pass
 
     # --- INTERACTIVE STEP-BY-STEP ?setticket WIZARD ---
-    @commands.command(name="setticket")
+    @commands.hybrid_command(name="setticket")
     @ember_perm("setticket", console_only=True)
     async def set_ticket_wizard(self, ctx: commands.Context):
         def check(m: discord.Message):
@@ -328,7 +328,7 @@ class TicketSystemCog(commands.Cog):
         log_event(ctx.guild.name, "SETUP", f"Deployed '{category_name}' ticket panel in #{panel_channel.name} [by {ctx.author}]", ctx.guild.id)
         await ctx.send(f"🎉 **{category_name}** ticket panel deployed in {panel_channel.mention} with `{len(panel_buttons)}` button(s)!")
 
-    @commands.command(name="tickethistory")
+    @commands.hybrid_command(name="tickethistory")
     @ember_perm("tickethistory")
     async def ticket_history(self, ctx: commands.Context, member: discord.Member):
         cfg = get_guild_config(ctx.guild.id)

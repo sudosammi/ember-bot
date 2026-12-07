@@ -8,7 +8,7 @@ class RoleToolsCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @commands.command(name="autorole")
+    @commands.hybrid_command(name="autorole")
     @ember_perm("autorole", console_only=True)
     async def auto_role(self, ctx: commands.Context, target_type: str, role: discord.Role):
         ttype = target_type.lower()
@@ -35,7 +35,7 @@ class RoleToolsCog(commands.Cog):
             log_event(ctx.guild.name, "AUTOROLE", f"Set human autorole -> @{role.name}", ctx.guild.id)
             await ctx.send(f"✅ Human join auto-role set to {role.mention}.")
 
-    @commands.command(name="giverole")
+    @commands.hybrid_command(name="giverole")
     @ember_perm("giverole")
     async def give_role(self, ctx: commands.Context, member: discord.Member, role: discord.Role):
         if role >= ctx.guild.me.top_role:
@@ -45,7 +45,7 @@ class RoleToolsCog(commands.Cog):
         log_event(ctx.guild.name, "ROLE-GIVE", f"Gave @{role.name} to {member} [by {ctx.author}]", ctx.guild.id)
         await ctx.send(f"✅ Gave {role.mention} to {member.mention}.")
 
-    @commands.command(name="removerole")
+    @commands.hybrid_command(name="removerole")
     @ember_perm("removerole")
     async def remove_role(self, ctx: commands.Context, member: discord.Member, role: discord.Role):
         if role >= ctx.guild.me.top_role:
@@ -55,7 +55,7 @@ class RoleToolsCog(commands.Cog):
         log_event(ctx.guild.name, "ROLE-REMOVE", f"Removed @{role.name} from {member} [by {ctx.author}]", ctx.guild.id)
         await ctx.send(f"🗑️ Removed {role.mention} from {member.mention}.")
 
-    @commands.command(name="nick")
+    @commands.hybrid_command(name="nick")
     @ember_perm("nick")
     async def change_nick(self, ctx: commands.Context, member: discord.Member, *, nickname: str | None = None):
         await member.edit(nick=nickname, reason=f"Changed by {ctx.author}")

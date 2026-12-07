@@ -123,7 +123,7 @@ class IntroCardCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @commands.command(name="setupintro")
+    @commands.hybrid_command(name="setupintro")
     @ember_perm("setupintro", console_only=True)
     async def setup_intro(self, ctx: commands.Context, channel: discord.TextChannel):
         cfg = get_guild_config(ctx.guild.id)
@@ -146,7 +146,7 @@ class IntroCardCog(commands.Cog):
         update_guild_config(ctx.guild.id, cfg)
         await ctx.send(f"✅ Deployed Intro Card button in {channel.mention}.")
 
-    @commands.command(name="embed")
+    @commands.hybrid_command(name="embed")
     @ember_perm("embed")
     async def send_embed_cmd(self, ctx: commands.Context, channel: discord.TextChannel):
         await ctx.send(f"Click below to compose your embed for {channel.mention}:", view=EmbedLaunchView(channel))

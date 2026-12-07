@@ -7,7 +7,7 @@ class ManualStatusCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @commands.command(name="embermanual", aliases=["embercmd"])
+    @commands.hybrid_command(name="embermanual", aliases=["embercmd"])
     @ember_perm("embermanual", console_only=True)
     async def ember_manual(self, ctx: commands.Context):
         embed = discord.Embed(
@@ -60,7 +60,7 @@ class ManualStatusCog(commands.Cog):
         )
         await ctx.send(embed=embed)
 
-    @commands.command(name="emberstatus")
+    @commands.hybrid_command(name="emberstatus")
     @ember_perm("emberstatus", console_only=True)
     async def ember_status(self, ctx: commands.Context):
         guild = ctx.guild

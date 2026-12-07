@@ -9,7 +9,7 @@ class WarnCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @commands.command(name="warn")
+    @commands.hybrid_command(name="warn")
     @ember_perm("warn")
     async def warn_member(self, ctx: commands.Context, member: discord.Member, *, reason: str = "No reason provided"):
         err = check_target_immunity(ctx, member, "warn")
@@ -29,7 +29,7 @@ class WarnCog(commands.Cog):
         log_event(ctx.guild.name, "MOD-WARN", f"Warned {member} (#{len(user_warns)}): {reason} [by {ctx.author}]", ctx.guild.id)
         await ctx.send(f"⚠️ Warned {member.mention} (Total Warnings: **{len(user_warns)}**).\n**Reason:** {reason}")
 
-    @commands.command(name="warnings")
+    @commands.hybrid_command(name="warnings")
     @ember_perm("warnings")
     async def view_warnings(self, ctx: commands.Context, member: discord.Member):
         cfg = get_guild_config(ctx.guild.id)

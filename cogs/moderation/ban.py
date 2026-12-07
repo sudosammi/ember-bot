@@ -7,7 +7,7 @@ class BanCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @commands.command(name="ban")
+    @commands.hybrid_command(name="ban")
     @ember_perm("ban")
     async def ban_member(self, ctx: commands.Context, member: discord.Member, *, reason: str = "No reason provided"):
         err = check_target_immunity(ctx, member, "ban")
@@ -22,7 +22,7 @@ class BanCog(commands.Cog):
         except discord.Forbidden:
             await ctx.send("❌ Missing **Ban Members** permission.")
 
-    @commands.command(name="unban")
+    @commands.hybrid_command(name="unban")
     @ember_perm("unban")
     async def unban_member(self, ctx: commands.Context, user_id: int):
         try:

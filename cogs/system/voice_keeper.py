@@ -47,7 +47,7 @@ class VoiceKeeperCog(commands.Cog):
     async def before_vc_loop(self):
         await self.bot.wait_until_ready()
 
-    @commands.command(name="setvc")
+    @commands.hybrid_command(name="setvc")
     @ember_perm("setvc", console_only=True)
     async def set_vc(self, ctx: commands.Context, vc: discord.VoiceChannel | None = None):
         cfg = get_guild_config(ctx.guild.id)
@@ -66,7 +66,7 @@ class VoiceKeeperCog(commands.Cog):
         log_event(ctx.guild.name, "SETUP", f"Set 24/7 Deafened VC -> #{vc.name}", ctx.guild.id)
         await ctx.send(f"🔊 Ember is now holding {vc.mention} 24/7 (Deafened).")
 
-    @commands.command(name="vcmanager")
+    @commands.hybrid_command(name="vcmanager")
     @ember_perm("vcmanager", console_only=True)
     async def vc_manager(self, ctx: commands.Context, target: discord.Member):
         cfg = get_guild_config(ctx.guild.id)

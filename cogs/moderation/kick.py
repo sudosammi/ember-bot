@@ -7,7 +7,7 @@ class KickCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @commands.command(name="kick")
+    @commands.hybrid_command(name="kick")
     @ember_perm("kick")
     async def kick_member(self, ctx: commands.Context, member: discord.Member, *, reason: str = "No reason provided"):
         err = check_target_immunity(ctx, member, "kick")

@@ -11,6 +11,7 @@ DEFAULT_GUILD_CONFIG = {
         "bot": None
     },
     "cmd_whitelist": {},
+    "channel_wl": {},
     "immunity": {
         "mod": [],
         "ban": [],

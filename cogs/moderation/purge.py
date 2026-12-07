@@ -7,7 +7,7 @@ class PurgeCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @commands.command(name="purge")
+    @commands.hybrid_command(name="purge")
     @ember_perm("purge")
     async def purge_messages(self, ctx: commands.Context, amount: str, channel: discord.TextChannel | None = None):
         target_ch = channel or ctx.channel

@@ -8,7 +8,7 @@ class MuteCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @commands.command(name="mute")
+    @commands.hybrid_command(name="mute")
     @ember_perm("mute")
     async def mute_member(self, ctx: commands.Context, member: discord.Member, minutes: int, *, reason: str = "No reason provided"):
         err = check_target_immunity(ctx, member, "mute")
@@ -24,7 +24,7 @@ class MuteCog(commands.Cog):
         except discord.Forbidden:
             await ctx.send("❌ Missing **Moderate Members** permission.")
 
-    @commands.command(name="unmute")
+    @commands.hybrid_command(name="unmute")
     @ember_perm("unmute")
     async def unmute_member(self, ctx: commands.Context, member: discord.Member):
         try:
