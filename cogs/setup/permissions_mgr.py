@@ -14,6 +14,37 @@ VALID_COMMANDS = {
     "serverinfo", "afk", "avatar"
 }
 
+def _normalize_immunity(cfg: dict) -> bool:
+    """
+    - If a user has ban + mute + kick shields, auto-promote them to 'mod' (?modwl) and clear lower lists.
+    - If a user is in 'mod' (?modwl), strip any duplicate entries from ban, mute, and kick lists.
+    Returns True if config was modified.
+    """
+    imm = cfg.setdefault("immunity", {})
+    mod_list = imm.setdefault("mod", [])
+    ban_list = imm.setdefault("ban", [])
+    mute_list = imm.setdefault("mute", [])
+    kick_list = imm.setdefault("kick", [])
+    changed = False
+
+    # 1. Auto-promote users who hold all 3 (ban + mute + kick)
+    all_three = set(ban_list) & set(mute_list) & set(kick_list)
+    for uid in all_three:
+        if uid not in mod_list:
+            mod_list.append(uid)
+            changed = True
+
+    # 2. Strip lower shields for anyone in mod_list
+    mod_set = set(mod_list)
+    for lst in (ban_list, mute_list, kick_list):
+        before_len = len(lst)
+        lst[:] = [uid for uid in lst if uid not in mod_set]
+        if len(lst) != before_len:
+            changed = True
+
+    return changed
+
+
 class PermissionsMgrCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -107,6 +138,9 @@ class PermissionsMgrCog(commands.Cog):
     @ember_perm("wllist", admin_only=True, console_only=True)
     async def wl_list(self, ctx: commands.Context):
         cfg = get_guild_config(ctx.guild.id)
+        if _normalize_immunity(cfg):
+            update_guild_config(ctx.guild.id, cfg)
+
         imm = cfg.get("immunity", {})
 
         def fmt_users(uid_list):
@@ -132,10 +166,29 @@ class PermissionsMgrCog(commands.Cog):
 
     async def _add_shield(self, ctx: commands.Context, shield_type: str, member: discord.Member, msg_text: str):
         cfg = get_guild_config(ctx.guild.id)
-        lst = cfg.setdefault("immunity", {}).setdefault(shield_type, [])
+        imm = cfg.setdefault("immunity", {})
+        mod_list = imm.setdefault("mod", [])
+
+        # If user already has ?modwl and someone adds a lower shield, keep them cleanly in ?modwl only
+        if shield_type != "mod" and member.id in mod_list:
+            _normalize_immunity(cfg)
+            update_guild_config(ctx.guild.id, cfg)
+            await ctx.send(f"🛡️ User **{member.name}** already has Full Mod Bypass (`?modwl`).")
+            return
+
+        lst = imm.setdefault(shield_type, [])
         if member.id not in lst:
             lst.append(member.id)
-            update_guild_config(ctx.guild.id, cfg)
+
+        had_mod_before = member.id in mod_list
+        _normalize_immunity(cfg)
+        update_guild_config(ctx.guild.id, cfg)
+
+        if shield_type != "mod" and not had_mod_before and member.id in imm.get("mod", []):
+            log_event(ctx.guild.name, "SHIELD", f"Auto-promoted {member} to Full Mod Bypass (?modwl) [by {ctx.author}]", ctx.guild.id)
+            await ctx.send(f"🛡️ User **{member.name}** now holds Ban, Mute & Kick immunity — auto-upgraded to **Full Mod Bypass (`?modwl`)**.")
+            return
+
         log_event(ctx.guild.name, "SHIELD", f"{msg_text} ({member}) [by {ctx.author}]", ctx.guild.id)
         await ctx.send(f"🛡️ {msg_text}")
 
