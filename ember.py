@@ -34,15 +34,6 @@ EXTENSIONS = [
     "cogs.tickets.ticket_system"
 ]
 
-# Auto-delete all bot command replies after 30 seconds by default
-_ORIG_CTX_SEND = commands.Context.send
-
-async def _auto_delete_send(self, content=None, **kwargs):
-    if "delete_after" not in kwargs or kwargs["delete_after"] is None:
-        kwargs["delete_after"] = 30.0
-    return await _ORIG_CTX_SEND(self, content=content, **kwargs)
-
-commands.Context.send = _auto_delete_send
 
 class EmberBot(commands.Bot):
     def __init__(self):
