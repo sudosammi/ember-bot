@@ -11,7 +11,7 @@ VALID_COMMANDS = {
     "autorole", "giverole", "removerole", "mediachannel",
     "setvc", "vcmanager", "setticket", "tickethistory",
     "setupintro", "slowmode", "nick", "embed", "emberstatus", "embermanual",
-    "serverinfo", "afk", "avatar"
+    "serverinfo", "afk", "avatar", "userinfo"
 }
 
 def _normalize_immunity(cfg: dict) -> bool:

@@ -2,7 +2,6 @@ import time
 import discord
 from discord.ext import commands
 from core.database import get_guild_config, update_guild_config
-from core.checks import ember_perm
 
 class UtilityCmdsCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -76,6 +75,71 @@ class UtilityCmdsCog(commands.Cog):
         embed.set_image(url=target.display_avatar.with_size(1024).url)
         if target.avatar and target.guild_avatar and target.avatar.url != target.guild_avatar.url:
             embed.set_thumbnail(url=target.avatar.with_size(512).url)
+        await ctx.send(embed=embed)
+
+    @commands.hybrid_command(name="userinfo", aliases=["ui", "whois"], description="View detailed profile, roles, warnings & Ember status of a member")
+    async def user_info(self, ctx: commands.Context, member: discord.Member | None = None):
+        if ctx.guild is None:
+            return
+        target = member or ctx.author
+        cfg = get_guild_config(ctx.guild.id)
+
+        created_ts = int(target.created_at.timestamp())
+        joined_ts = int(target.joined_at.timestamp()) if target.joined_at else None
+
+        roles = [r.mention for r in reversed(target.roles) if not r.is_default()]
+        roles_text = " ".join(roles[:15]) if roles else "None"
+        if len(roles) > 15:
+            roles_text += f" *(+{len(roles) - 15} more)*"
+
+        # Ember specific stats
+        warns_count = len(cfg.get("warnings", {}).get(str(target.id), []))
+        tickets_count = len(cfg.get("ticket_history", {}).get(str(target.id), []))
+        afk_info = cfg.get("afk_users", {}).get(str(target.id))
+
+        shields = []
+        if target.id == ctx.guild.owner_id:
+            shields.append("👑 Server Owner")
+        if target.id in cfg.get("ember_bypass", []):
+            shields.append("⚡ Ember Bypass")
+        imm = cfg.get("immunity", {})
+        if target.id in imm.get("mod", []):
+            shields.append("🛡️ Mod Bypass")
+        else:
+            for k, label in (("ban", "Ban WL"), ("mute", "Mute WL"), ("kick", "Kick WL")):
+                if target.id in imm.get(k, []):
+                    shields.append(f"🛡️ {label}")
+        if target.id in cfg.get("ticket_editors", []):
+            shields.append("🎫 Ticket Editor")
+
+        embed = discord.Embed(
+            title=f"👤 User Info — {target.display_name}",
+            color=target.color if target.color.value != 0 else discord.Color.orange()
+        )
+        embed.set_thumbnail(url=target.display_avatar.url)
+        embed.add_field(
+            name="🪪 Identity & Timestamps",
+            value=(
+                f"• **Username:** `{target.name}` (`{target.id}`)\n"
+                f"• **Account Created:** <t:{created_ts}:R>\n"
+                f"• **Joined Server:** {f'<t:{joined_ts}:R>' if joined_ts else 'Unknown'}\n"
+                f"• **Status:** {f'💤 AFK ({afk_info.get(\"reason\", \"AFK\")})' if afk_info else str(target.status).title()}"
+            ),
+            inline=False
+        )
+        embed.add_field(
+            name=f"🎭 Roles ({len(roles)})",
+            value=roles_text,
+            inline=False
+        )
+        embed.add_field(
+            name="🔥 Ember Record & Shields",
+            value=(
+                f"• **Warnings:** `{warns_count}` | **Tickets:** `{tickets_count}`\n"
+                f"• **Shields:** {', '.join(shields) if shields else 'None'}"
+            ),
+            inline=False
+        )
         await ctx.send(embed=embed)
 
 async def setup(bot: commands.Bot):

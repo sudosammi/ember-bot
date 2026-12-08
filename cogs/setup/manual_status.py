@@ -89,7 +89,7 @@ class ManualStatusCog(commands.Cog):
             value=(
                 "• `?setticket [#ch]` — Deploy editable ticket panel (`⚙️ Edit Panel`)\n"
                 "• `?editticket [#ch]` / `?tickethistory @user`\n"
-                "• `?serverinfo` (`?svrinfo`) | `?av [@user]` (`?avatar`) | `?afk [reason]`\n"
+                "• `?serverinfo` (`?svrinfo`) | `?userinfo [@user]` (`?ui`) | `?av [@user]` | `?afk [reason]`\n"
                 "• `?setupintro #ch` | `?emberstatus` | `?upgrade` | `?embersetup`"
             ),
             inline=False
