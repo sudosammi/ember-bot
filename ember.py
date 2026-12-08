@@ -65,40 +65,6 @@ async def on_ready():
         activity=discord.Activity(type=discord.ActivityType.watching, name="Campfire Security 🔥")
     )
 
-    # Ping each server owner once on new push so they know to run ?upgrade / ?embersetup
-    for guild in bot.guilds:
-        cfg = get_guild_config(guild.id)
-        if cfg.get("notified_version") == BOT_RELEASE_TAG:
-            continue
-
-        target_ch = guild.get_channel(cfg["console_channel_id"]) if cfg.get("console_channel_id") else None
-        if target_ch is None:
-            target_ch = discord.utils.get(guild.text_channels, name="ember-console")
-        if target_ch is None:
-            for ch in guild.text_channels:
-                if ch.permissions_for(guild.me).send_messages:
-                    target_ch = ch
-                    break
-
-        if target_ch and guild.owner:
-            try:
-                embed = discord.Embed(
-                    title="🔥 Ember Major Update Deployed!",
-                    description=(
-                        f"Hey {guild.owner.mention}! **The Ember** mein kaafi naye updates aur security upgrades push kiye gaye hain:\n\n"
-                        "• **`?upgrade`** ya **`?embersetup`** chalakar console & schema sync karein\n"
-                        "• **`?embermanual`** se saare naye `?` aur `/` commands dekhein\n"
-                        "• **`?serverinfo`** (`?svrinfo`), **`?setticket`** (interactive editor), aur **`?modwl`** shields ab live hain!"
-                    ),
-                    color=discord.Color.orange()
-                )
-                await target_ch.send(content=guild.owner.mention, embed=embed)
-                cfg["notified_version"] = BOT_RELEASE_TAG
-                update_guild_config(guild.id, cfg)
-                log_event(guild.name, "UPDATE-PING", f"Notified server owner {guild.owner} about {BOT_RELEASE_TAG}", guild.id)
-            except Exception as e:
-                print(f"[WARN] Could not notify owner in {guild.name}: {e}")
-
 @bot.command(name="sync")
 async def sync_slash(ctx: commands.Context):
     if ctx.guild is None or not isinstance(ctx.author, discord.Member) or not is_owner(ctx.author):
