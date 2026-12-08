@@ -92,10 +92,17 @@ class UtilityCmdsCog(commands.Cog):
         if len(roles) > 15:
             roles_text += f" *(+{len(roles) - 15} more)*"
 
-        # Ember specific stats
         warns_count = len(cfg.get("warnings", {}).get(str(target.id), []))
         tickets_count = len(cfg.get("ticket_history", {}).get(str(target.id), []))
         afk_info = cfg.get("afk_users", {}).get(str(target.id))
+
+        if afk_info:
+            afk_reason = afk_info.get("reason", "AFK")
+            status_text = f"💤 AFK ({afk_reason})"
+        else:
+            status_text = str(target.status).title()
+
+        joined_text = f"<t:{joined_ts}:R>" if joined_ts else "Unknown"
 
         shields = []
         if target.id == ctx.guild.owner_id:
@@ -122,8 +129,8 @@ class UtilityCmdsCog(commands.Cog):
             value=(
                 f"• **Username:** `{target.name}` (`{target.id}`)\n"
                 f"• **Account Created:** <t:{created_ts}:R>\n"
-                f"• **Joined Server:** {f'<t:{joined_ts}:R>' if joined_ts else 'Unknown'}\n"
-                f"• **Status:** {f'💤 AFK ({afk_info.get(\"reason\", \"AFK\")})' if afk_info else str(target.status).title()}"
+                f"• **Joined Server:** {joined_text}\n"
+                f"• **Status:** {status_text}"
             ),
             inline=False
         )
