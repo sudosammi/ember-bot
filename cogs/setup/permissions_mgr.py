@@ -42,6 +42,15 @@ def _normalize_immunity(cfg: dict) -> bool:
         if len(lst) != before_len:
             changed = True
 
+    # 3. Strip all redundant lower lists for anyone in ember_bypass
+    bypass_set = set(cfg.get("ember_bypass", []))
+    tkt_editors = cfg.setdefault("ticket_editors", [])
+    for lst in (mod_list, ban_list, mute_list, kick_list, tkt_editors):
+        before_len = len(lst)
+        lst[:] = [uid for uid in lst if uid not in bypass_set]
+        if len(lst) != before_len:
+            changed = True
+
     return changed
 
 
@@ -60,7 +69,8 @@ class PermissionsMgrCog(commands.Cog):
         bypass_list = cfg.setdefault("ember_bypass", [])
         if member.id not in bypass_list:
             bypass_list.append(member.id)
-            update_guild_config(ctx.guild.id, cfg)
+        _normalize_immunity(cfg)
+        update_guild_config(ctx.guild.id, cfg)
 
         # Grant immediate access in all already-locked text channels & VCs
         for cid in cfg.get("locked_channels", []):

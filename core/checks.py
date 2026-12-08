@@ -6,6 +6,7 @@ def is_actual_owner(member: discord.Member) -> bool:
     return member.id == member.guild.owner_id
 
 def is_owner(member: discord.Member) -> bool:
+    """True for Actual Server Owner OR users granted ?bypassember."""
     if member.id == member.guild.owner_id:
         return True
     cfg = get_guild_config(member.guild.id)
@@ -13,10 +14,9 @@ def is_owner(member: discord.Member) -> bool:
 
 def ember_perm(cmd_key: str, admin_only: bool = False, console_only: bool = False):
     """
-    - Actual Server Owner & ?bypassember users have full root access.
-    - If console_only=True, command must run inside #ember-console.
-    - Non-owners must have a whitelisted role via ?permaccess.
-    - Unauthorized users are silently ignored.
+    - admin_only=True: Strictly Actual Server Owner ONLY (Ember system/whitelist controls).
+    - admin_only=False: Actual Server Owner + ?bypassember users get automatic access to ALL operational commands.
+    - Other users need a role whitelisted via ?permaccess.
     """
     async def predicate(ctx: commands.Context) -> bool:
         if ctx.guild is None or not isinstance(ctx.author, discord.Member):
@@ -28,11 +28,11 @@ def ember_perm(cmd_key: str, admin_only: bool = False, console_only: bool = Fals
             if not console_id or ctx.channel.id != console_id:
                 return False
 
+        if admin_only:
+            return is_actual_owner(ctx.author)
+
         if is_owner(ctx.author):
             return True
-
-        if admin_only:
-            return False
 
         allowed_roles = cfg.get("cmd_whitelist", {}).get(cmd_key, [])
         user_role_ids = {r.id for r in ctx.author.roles}
@@ -50,7 +50,7 @@ def check_target_immunity(ctx: commands.Context, target: discord.Member, action:
 
     cfg = get_guild_config(ctx.guild.id)
     if target.id in cfg.get("ember_bypass", []):
-        return f"🛡️ **{target.name}** is protected by **Ember Root Bypass (`?bypassember`)**."
+        return f"🛡️ **{target.name}** is protected by **Ember Bypass (`?bypassember`)**."
 
     imm = cfg.get("immunity", {})
     uid = target.id
