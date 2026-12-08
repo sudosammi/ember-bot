@@ -12,6 +12,7 @@ class ChannelToolsCog(commands.Cog):
         whitelisted_ids = set(cfg.get("channel_wl", {}).get(str(target.id), []))
         bot_top_role = guild.me.top_role
         overwrites = dict(target.overwrites)
+
         for role in guild.roles:
             if role.id in whitelisted_ids:
                 continue
@@ -22,6 +23,17 @@ class ChannelToolsCog(commands.Cog):
                 ow.create_private_threads = False
                 ow.send_messages_in_threads = False
                 overwrites[role] = ow
+
+        # Ensure all ?bypassember users stay whitelisted in locked text channels
+        for uid in cfg.get("ember_bypass", []):
+            member = guild.get_member(uid)
+            if member:
+                ow = overwrites.get(member, discord.PermissionOverwrite())
+                ow.view_channel = True
+                ow.send_messages = True
+                ow.read_message_history = True
+                overwrites[member] = ow
+
         await target.edit(overwrites=overwrites, reason=reason)
         if target.id not in cfg["locked_channels"]:
             cfg["locked_channels"].append(target.id)
@@ -145,6 +157,15 @@ class ChannelToolsCog(commands.Cog):
                 ow.speak = False
                 overwrites[role] = ow
 
+        for uid in cfg.get("ember_bypass", []):
+            member = ctx.guild.get_member(uid)
+            if member:
+                ow = overwrites.get(member, discord.PermissionOverwrite())
+                ow.view_channel = True
+                ow.connect = True
+                ow.speak = True
+                overwrites[member] = ow
+
         await target_vc.edit(overwrites=overwrites, reason=f"VC Locked by {ctx.author}")
 
         if target_vc.id not in cfg["locked_vcs"]:
@@ -253,7 +274,7 @@ class ChannelToolsCog(commands.Cog):
                 overwrites[role] = ow
 
         for member in ctx.guild.members:
-            if member.bot:
+            if member.bot or member.id in cfg.get("ember_bypass", []):
                 ow = overwrites.get(member, discord.PermissionOverwrite())
                 ow.view_channel = True
                 ow.connect = True

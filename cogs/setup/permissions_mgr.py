@@ -62,8 +62,24 @@ class PermissionsMgrCog(commands.Cog):
             bypass_list.append(member.id)
             update_guild_config(ctx.guild.id, cfg)
 
+        # Grant immediate access in all already-locked text channels & VCs
+        for cid in cfg.get("locked_channels", []):
+            ch = ctx.guild.get_channel(cid)
+            if isinstance(ch, discord.TextChannel):
+                try:
+                    await ch.set_permissions(member, view_channel=True, send_messages=True, read_message_history=True)
+                except discord.Forbidden:
+                    pass
+        for vid in cfg.get("locked_vcs", []) + cfg.get("listen_only_vcs", []):
+            vc = ctx.guild.get_channel(vid)
+            if isinstance(vc, discord.VoiceChannel):
+                try:
+                    await vc.set_permissions(member, view_channel=True, connect=True, speak=True)
+                except discord.Forbidden:
+                    pass
+
         log_event(ctx.guild.name, "ROOT-BYPASS", f"Granted Ember Bypass to {member} [by {ctx.author}]", ctx.guild.id)
-        await ctx.send(f"👑 User **{member.name}** granted full Ember root bypass.")
+        await ctx.send(f"👑 User **{member.name}** granted full Ember root & channel bypass.")
 
     @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="unbypassember", description="[Server Owner] Revoke Ember root & bypass access from a user")
@@ -76,6 +92,21 @@ class PermissionsMgrCog(commands.Cog):
         if member.id in bypass_list:
             bypass_list.remove(member.id)
             update_guild_config(ctx.guild.id, cfg)
+
+        for cid in cfg.get("locked_channels", []):
+            ch = ctx.guild.get_channel(cid)
+            if isinstance(ch, discord.TextChannel):
+                try:
+                    await ch.set_permissions(member, overwrite=None)
+                except discord.Forbidden:
+                    pass
+        for vid in cfg.get("locked_vcs", []) + cfg.get("listen_only_vcs", []):
+            vc = ctx.guild.get_channel(vid)
+            if isinstance(vc, discord.VoiceChannel):
+                try:
+                    await vc.set_permissions(member, overwrite=None)
+                except discord.Forbidden:
+                    pass
 
         log_event(ctx.guild.name, "ROOT-BYPASS", f"Revoked Ember Bypass from {member} [by {ctx.author}]", ctx.guild.id)
         await ctx.send(f"🗑️ User **{member.name}** removed from Ember root bypass.")
