@@ -46,49 +46,50 @@ class ManualStatusCog(commands.Cog):
     @ember_perm("embermanual", console_only=True)
     async def ember_manual(self, ctx: commands.Context):
         embed = discord.Embed(
-            title="📖 Ember v1.2.15 Command Manual (`?` & `/`)",
-            description="Bot replies auto-delete after 30s. Unauthorized users are silently ignored.",
+            title="📖 Ember v1.2.16 Complete Command Manual",
+            description="Supports both `?` prefix and `/` commands. Unauthorized users are silently ignored.",
             color=discord.Color.orange()
         )
         embed.add_field(
-            name="🔐 Owner Whitelists & Shields (Owner Only)",
+            name="👑 Root & Whitelists (Owner / Ember Bypass)",
             value=(
-                "• `?permaccess <cmd> <@role>` / `?permrevoke` / `?permlist`\n"
-                "• `?banwl @user` / `?mutewl @user` / `?kickwl @user`\n"
-                "• `?modwl @user` — Full mod bypass (`?unmodwl` to remove)\n"
-                "• `?wlticket @user` / `?unwlticket @user` — Ticket editor access\n"
-                "• `?reset` — 3-step `y/n` factory reset of all bot settings"
+                "• `?bypassember @user` / `?unbypassember @user` — Full root & bypass access *(Server Owner only)*\n"
+                "• `?permaccess <cmd> <@role>` / `?permrevoke` / `?permlist` — Role command access\n"
+                "• `?wllist` (`?shields`) — View all whitelisted & shielded users\n"
+                "• `?banwl` / `?unbanwl` | `?mutewl` / `?unmutewl` | `?kickwl` / `?unkickwl`\n"
+                "• `?modwl @user` / `?unmodwl @user` — Full moderation bypass shield\n"
+                "• `?wlticket @user` / `?unwlticket @user` | `?reset` — 3-step factory reset"
             ),
             inline=False
         )
         embed.add_field(
-            name="🔨 Moderation",
+            name="🔨 Moderation & Purge",
             value=(
                 "• `?mute @user <mins> [reason]` / `?unmute @user`\n"
                 "• `?kick @user [reason]` / `?ban @user [reason]` / `?unban <id|name>`\n"
                 "• `?warn @user <reason>` / `?warnings @user`\n"
-                "• `?purge <1-100> [#ch]` / `?purge all [#ch]` *(Owner Only)*"
+                "• `?purge <1-100> [#ch]` | `?purge bot [#ch]` | `?purge all [#ch]` *(Owner)*"
             ),
             inline=False
         )
         embed.add_field(
-            name="⚙️ Channels, Voice, Roles & Info",
+            name="⚙️ Channels, Lockdown, Voice & Roles",
             value=(
-                "• `?lock [#ch]` / `?unlock [#ch]` (locks all roles below Ember)\n"
+                "• `?lock [#ch]` / `?unlock [#ch]` | `?lockdown` / `?unlockdown` *(Server-wide)*\n"
                 "• `?lockvc [#vc]` / `?unlockvc [#vc]` / `?setonlylistenvc [#vc]`\n"
                 "• `?wlchannel @role [#ch]` / `?unwlchannel @role [#ch]`\n"
                 "• `?mediachannel [#ch]` / `?slowmode <sec> [#ch]` / `?embed #ch`\n"
                 "• `?autorole <human|bot> @role` / `?giverole` / `?removerole` / `?nick`\n"
-                "• `?setvc #vc` / `?vcmanager @user` | `?serverinfo` (`?svrinfo`)"
+                "• `?setvc #vc` / `?vcmanager @user`"
             ),
             inline=False
         )
         embed.add_field(
-            name="🎫 Editable Tickets & Community",
+            name="🎫 Tickets, Info & Utilities",
             value=(
-                "• `?setticket [#ch]` — Deploy dummy ticket + `⚙️ Edit Panel` UI\n"
-                "• `?editticket [#ch]` — Re-enable `⚙️ Edit Panel` button\n"
-                "• `?tickethistory @user` — View user's ticket history\n"
+                "• `?setticket [#ch]` — Deploy editable ticket panel (`⚙️ Edit Panel`)\n"
+                "• `?editticket [#ch]` / `?tickethistory @user`\n"
+                "• `?serverinfo` (`?svrinfo`) | `?av [@user]` (`?avatar`) | `?afk [reason]`\n"
                 "• `?setupintro #ch` | `?emberstatus` | `?upgrade` | `?embersetup`"
             ),
             inline=False
@@ -96,7 +97,7 @@ class ManualStatusCog(commands.Cog):
         await ctx.send(embed=embed)
 
     @discord.app_commands.default_permissions(administrator=True)
-    @commands.hybrid_command(name="emberstatus", description="Inspect Ember v1.2.15 system diagnostics")
+    @commands.hybrid_command(name="emberstatus", description="Inspect Ember v1.2.16 system diagnostics")
     @ember_perm("emberstatus", console_only=True)
     async def ember_status(self, ctx: commands.Context):
         guild = ctx.guild
@@ -124,14 +125,14 @@ class ManualStatusCog(commands.Cog):
             vc_status = "⚪ Not Set"
 
         ar = cfg.get("autoroles", {})
-        embed = discord.Embed(title="📊 Ember v1.2.15 System Diagnostics", color=discord.Color.orange())
+        embed = discord.Embed(title="📊 Ember v1.2.16 System Diagnostics", color=discord.Color.orange())
         embed.add_field(
             name="Core & Voice",
             value=(
                 f"• **Latency:** `{round(self.bot.latency * 1000)}ms`\n"
                 f"• **Voice Libs:** PyNaCl {nacl_ok} | Davey {davey_ok}\n"
                 f"• **24/7 VC:** {vc_status}\n"
-                f"• **Ticket Panels:** `{len(cfg.get('tickets', {}))}` | **Open Tickets:** `{len(cfg.get('active_tickets', {}))}`"
+                f"• **Root Bypass Users:** `{len(cfg.get('ember_bypass', []))}` | **Ticket Panels:** `{len(cfg.get('tickets', {}))}`"
             ),
             inline=False
         )

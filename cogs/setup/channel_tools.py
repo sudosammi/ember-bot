@@ -8,19 +8,11 @@ class ChannelToolsCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @discord.app_commands.default_permissions(administrator=True)
-    @commands.hybrid_command(name="lock", aliases=["lockchannel"], description="Lock channel for @everyone & all roles below Ember")
-    @ember_perm("lock", console_only=False)
-    async def lock_channel(self, ctx: commands.Context, channel: discord.TextChannel | None = None):
-        if ctx.interaction:
-            await ctx.defer()
-        target = channel or ctx.channel
-        cfg = get_guild_config(ctx.guild.id)
+    async def _apply_channel_lock(self, guild: discord.Guild, target: discord.TextChannel, cfg: dict, reason: str):
         whitelisted_ids = set(cfg.get("channel_wl", {}).get(str(target.id), []))
-        bot_top_role = ctx.guild.me.top_role
-
+        bot_top_role = guild.me.top_role
         overwrites = dict(target.overwrites)
-        for role in ctx.guild.roles:
+        for role in guild.roles:
             if role.id in whitelisted_ids:
                 continue
             if role.is_default() or role < bot_top_role:
@@ -30,28 +22,14 @@ class ChannelToolsCog(commands.Cog):
                 ow.create_private_threads = False
                 ow.send_messages_in_threads = False
                 overwrites[role] = ow
-
-        await target.edit(overwrites=overwrites, reason=f"Locked by {ctx.author}")
-
+        await target.edit(overwrites=overwrites, reason=reason)
         if target.id not in cfg["locked_channels"]:
             cfg["locked_channels"].append(target.id)
-            update_guild_config(ctx.guild.id, cfg)
 
-        log_event(ctx.guild.name, "LOCK", f"Locked #{target.name} [by {ctx.author}]", ctx.guild.id)
-        await ctx.send("🔒 Chat locked.")
-
-    @discord.app_commands.default_permissions(administrator=True)
-    @commands.hybrid_command(name="unlock", aliases=["unlockchannel"], description="Unlock channel for @everyone & roles below Ember")
-    @ember_perm("unlock", console_only=False)
-    async def unlock_channel(self, ctx: commands.Context, channel: discord.TextChannel | None = None):
-        if ctx.interaction:
-            await ctx.defer()
-        target = channel or ctx.channel
-        cfg = get_guild_config(ctx.guild.id)
-        bot_top_role = ctx.guild.me.top_role
-
+    async def _apply_channel_unlock(self, guild: discord.Guild, target: discord.TextChannel, cfg: dict, reason: str):
+        bot_top_role = guild.me.top_role
         overwrites = dict(target.overwrites)
-        for role in ctx.guild.roles:
+        for role in guild.roles:
             if role.is_default() or role < bot_top_role:
                 if role in overwrites:
                     ow = overwrites[role]
@@ -63,15 +41,84 @@ class ChannelToolsCog(commands.Cog):
                         del overwrites[role]
                     else:
                         overwrites[role] = ow
-
-        await target.edit(overwrites=overwrites, reason=f"Unlocked by {ctx.author}")
-
+        await target.edit(overwrites=overwrites, reason=reason)
         if target.id in cfg["locked_channels"]:
             cfg["locked_channels"].remove(target.id)
-            update_guild_config(ctx.guild.id, cfg)
 
+    @discord.app_commands.default_permissions(administrator=True)
+    @commands.hybrid_command(name="lock", aliases=["lockchannel"], description="Lock channel for @everyone & all roles below Ember")
+    @ember_perm("lock", console_only=False)
+    async def lock_channel(self, ctx: commands.Context, channel: discord.TextChannel | None = None):
+        if ctx.interaction:
+            await ctx.defer()
+        target = channel or ctx.channel
+        cfg = get_guild_config(ctx.guild.id)
+        await self._apply_channel_lock(ctx.guild, target, cfg, f"Locked by {ctx.author}")
+        update_guild_config(ctx.guild.id, cfg)
+        log_event(ctx.guild.name, "LOCK", f"Locked #{target.name} [by {ctx.author}]", ctx.guild.id)
+        await ctx.send("🔒 Chat locked.")
+
+    @discord.app_commands.default_permissions(administrator=True)
+    @commands.hybrid_command(name="unlock", aliases=["unlockchannel"], description="Unlock channel for @everyone & roles below Ember")
+    @ember_perm("unlock", console_only=False)
+    async def unlock_channel(self, ctx: commands.Context, channel: discord.TextChannel | None = None):
+        if ctx.interaction:
+            await ctx.defer()
+        target = channel or ctx.channel
+        cfg = get_guild_config(ctx.guild.id)
+        await self._apply_channel_unlock(ctx.guild, target, cfg, f"Unlocked by {ctx.author}")
+        update_guild_config(ctx.guild.id, cfg)
         log_event(ctx.guild.name, "UNLOCK", f"Unlocked #{target.name} [by {ctx.author}]", ctx.guild.id)
         await ctx.send("🔓 Chat unlocked.")
+
+    @discord.app_commands.default_permissions(administrator=True)
+    @commands.hybrid_command(name="lockdown", description="Emergency lock ALL public text channels across the server")
+    @ember_perm("lockdown", console_only=False)
+    async def server_lockdown(self, ctx: commands.Context):
+        if ctx.interaction:
+            await ctx.defer()
+        cfg = get_guild_config(ctx.guild.id)
+        skip_ids = {cfg.get("console_channel_id"), cfg.get("log_channel_id")}
+        active_ticket_ids = {int(cid) for cid in cfg.get("active_tickets", {}).keys()}
+
+        locked_count = 0
+        for ch in ctx.guild.text_channels:
+            if ch.id in skip_ids or ch.id in active_ticket_ids:
+                continue
+            try:
+                await self._apply_channel_lock(ctx.guild, ch, cfg, f"Server Lockdown by {ctx.author}")
+                locked_count += 1
+            except discord.Forbidden:
+                pass
+
+        update_guild_config(ctx.guild.id, cfg)
+        log_event(ctx.guild.name, "LOCKDOWN", f"Locked {locked_count} channels [by {ctx.author}]", ctx.guild.id)
+        await ctx.send(f"🚨 **Server Lockdown Active!** Locked `{locked_count}` text channels.")
+
+    @discord.app_commands.default_permissions(administrator=True)
+    @commands.hybrid_command(name="unlockdown", description="Lift server-wide lockdown and unlock channels")
+    @ember_perm("unlockdown", console_only=False)
+    async def server_unlockdown(self, ctx: commands.Context):
+        if ctx.interaction:
+            await ctx.defer()
+        cfg = get_guild_config(ctx.guild.id)
+        skip_ids = {cfg.get("console_channel_id"), cfg.get("log_channel_id")}
+        active_ticket_ids = {int(cid) for cid in cfg.get("active_tickets", {}).keys()}
+
+        unlocked_count = 0
+        for ch in ctx.guild.text_channels:
+            if ch.id in skip_ids or ch.id in active_ticket_ids:
+                continue
+            if ch.id in cfg.get("locked_channels", []):
+                try:
+                    await self._apply_channel_unlock(ctx.guild, ch, cfg, f"Server Unlockdown by {ctx.author}")
+                    unlocked_count += 1
+                except discord.Forbidden:
+                    pass
+
+        update_guild_config(ctx.guild.id, cfg)
+        log_event(ctx.guild.name, "UNLOCKDOWN", f"Unlocked {unlocked_count} channels [by {ctx.author}]", ctx.guild.id)
+        await ctx.send(f"✅ **Server Lockdown Lifted!** Unlocked `{unlocked_count}` text channels.")
 
     @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="lockvc", description="Lock Voice Channel for @everyone & roles below Ember")

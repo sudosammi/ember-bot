@@ -9,7 +9,7 @@ from core.logger import log_event, register_bot_for_logs
 
 load_dotenv()
 TOKEN = os.getenv("DISCORD_TOKEN")
-BOT_RELEASE_TAG = "v1.2.15-final"
+BOT_RELEASE_TAG = "v1.2.16"
 
 intents = discord.Intents.default()
 intents.members = True
@@ -30,6 +30,7 @@ EXTENSIONS = [
     "cogs.moderation.warn",
     "cogs.moderation.purge",
     "cogs.community.intro_card",
+    "cogs.community.utility_cmds",
     "cogs.tickets.ticket_system"
 ]
 
@@ -173,7 +174,7 @@ async def setup_ember(ctx: commands.Context):
 
     log_event(guild.name, "INIT", f"Initialized #{console_ch.name} and #{log_ch.name} ({BOT_RELEASE_TAG})", guild.id)
     embed = discord.Embed(
-        title="🔥 Ember v1.2.15 Console Active",
+        title="🔥 Ember v1.2.16 Console Active",
         description=(
             f"**Console:** {console_ch.mention}\n"
             f"**Live Logs:** {log_ch.mention}\n\n"
@@ -200,7 +201,7 @@ async def ember_upgrade(ctx: commands.Context):
 
     log_event(guild.name, "UPGRADE", f"Upgraded server to {BOT_RELEASE_TAG}", guild.id)
     embed = discord.Embed(
-        title="🚀 Ember v1.2.15 Upgrade Complete",
+        title="🚀 Ember v1.2.16 Upgrade Complete",
         description=(
             f"• Linked {console_ch.mention} & {log_ch.mention}\n"
             "• Added `?serverinfo` (`?svrinfo`), `?modwl`, editable `?setticket`, and 30s auto-delete replies\n"

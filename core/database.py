@@ -5,12 +5,13 @@ CONFIG_FILE = "config.json"
 
 DEFAULT_GUILD_CONFIG = {
     "console_channel_id": None,
-    "notified_version": None,
     "log_channel_id": None,
+    "notified_version": None,
     "autoroles": {
         "human": None,
         "bot": None
     },
+    "ember_bypass": [],
     "cmd_whitelist": {},
     "channel_wl": {},
     "immunity": {
@@ -20,6 +21,7 @@ DEFAULT_GUILD_CONFIG = {
         "kick": []
     },
     "warnings": {},
+    "afk_users": {},
     "locked_channels": [],
     "locked_vcs": [],
     "listen_only_vcs": [],

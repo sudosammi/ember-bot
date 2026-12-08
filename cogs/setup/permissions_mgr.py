@@ -1,22 +1,55 @@
 import discord
 from discord.ext import commands
 from core.database import get_guild_config, update_guild_config
-from core.checks import ember_perm
+from core.checks import ember_perm, is_actual_owner
 from core.logger import log_event
 
 VALID_COMMANDS = {
     "mute", "unmute", "kick", "ban", "unban", "warn", "warnings", "purge",
-    "lock", "unlock", "lockvc", "unlockvc",
+    "lock", "unlock", "lockdown", "unlockdown", "lockvc", "unlockvc",
     "wlchannel", "unwlchannel", "setonlylistenvc",
     "autorole", "giverole", "removerole", "mediachannel",
     "setvc", "vcmanager", "setticket", "tickethistory",
-    "setupintro", "slowmode", "nick", "embed", "emberstatus", "embermanual", "serverinfo"
+    "setupintro", "slowmode", "nick", "embed", "emberstatus", "embermanual",
+    "serverinfo", "afk", "avatar"
 }
 
 class PermissionsMgrCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
+    # --- ROOT EMBER BYPASS (ACTUAL SERVER OWNER ONLY) ---
+    @discord.app_commands.default_permissions(administrator=True)
+    @commands.hybrid_command(name="bypassember", description="[Server Owner] Grant full Ember root & bypass access to a user")
+    async def bypass_ember(self, ctx: commands.Context, member: discord.Member):
+        if ctx.guild is None or not isinstance(ctx.author, discord.Member) or not is_actual_owner(ctx.author):
+            return
+
+        cfg = get_guild_config(ctx.guild.id)
+        bypass_list = cfg.setdefault("ember_bypass", [])
+        if member.id not in bypass_list:
+            bypass_list.append(member.id)
+            update_guild_config(ctx.guild.id, cfg)
+
+        log_event(ctx.guild.name, "ROOT-BYPASS", f"Granted Ember Bypass to {member} [by {ctx.author}]", ctx.guild.id)
+        await ctx.send(f"👑 User **{member.name}** granted full Ember root bypass.")
+
+    @discord.app_commands.default_permissions(administrator=True)
+    @commands.hybrid_command(name="unbypassember", description="[Server Owner] Revoke Ember root & bypass access from a user")
+    async def unbypass_ember(self, ctx: commands.Context, member: discord.Member):
+        if ctx.guild is None or not isinstance(ctx.author, discord.Member) or not is_actual_owner(ctx.author):
+            return
+
+        cfg = get_guild_config(ctx.guild.id)
+        bypass_list = cfg.get("ember_bypass", [])
+        if member.id in bypass_list:
+            bypass_list.remove(member.id)
+            update_guild_config(ctx.guild.id, cfg)
+
+        log_event(ctx.guild.name, "ROOT-BYPASS", f"Revoked Ember Bypass from {member} [by {ctx.author}]", ctx.guild.id)
+        await ctx.send(f"🗑️ User **{member.name}** removed from Ember root bypass.")
+
+    # --- ROLE COMMAND ACCESS ---
     @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="permaccess", description="[Owner] Grant a role access to a specific Ember command")
     @ember_perm("permaccess", admin_only=True, console_only=True)
@@ -62,10 +95,39 @@ class PermissionsMgrCog(commands.Cog):
                 lines.append(f"• **`{cmd_key}`:** {mentions}")
 
         embed = discord.Embed(
-            title="🔐 Command Whitelist",
-            description="\n".join(lines) if lines else "No custom role whitelists set yet (Owner Only).",
+            title="🔐 Command Role Whitelist (`?permaccess`)",
+            description="\n".join(lines) if lines else "No custom role whitelists set yet.",
             color=discord.Color.orange()
         )
+        await ctx.send(embed=embed)
+
+    # --- USER WHITELISTS & SHIELDS VIEWER ---
+    @discord.app_commands.default_permissions(administrator=True)
+    @commands.hybrid_command(name="wllist", aliases=["shields"], description="[Owner] View all whitelisted & shielded users")
+    @ember_perm("wllist", admin_only=True, console_only=True)
+    async def wl_list(self, ctx: commands.Context):
+        cfg = get_guild_config(ctx.guild.id)
+        imm = cfg.get("immunity", {})
+
+        def fmt_users(uid_list):
+            if not uid_list:
+                return "None"
+            parts = []
+            for uid in uid_list:
+                m = ctx.guild.get_member(uid)
+                parts.append(f"`{m.name}`" if m else f"`{uid}`")
+            return ", ".join(parts)
+
+        embed = discord.Embed(
+            title="🛡️ Whitelisted & Shielded Users (`?wllist`)",
+            color=discord.Color.orange()
+        )
+        embed.add_field(name="👑 Ember Root Bypass (`?bypassember`)", value=fmt_users(cfg.get("ember_bypass", [])), inline=False)
+        embed.add_field(name="🛡️ Full Mod Bypass (`?modwl`)", value=fmt_users(imm.get("mod", [])), inline=False)
+        embed.add_field(name="🔨 Ban Immunity (`?banwl`)", value=fmt_users(imm.get("ban", [])), inline=True)
+        embed.add_field(name="🔇 Mute Immunity (`?mutewl`)", value=fmt_users(imm.get("mute", [])), inline=True)
+        embed.add_field(name="👢 Kick Immunity (`?kickwl`)", value=fmt_users(imm.get("kick", [])), inline=True)
+        embed.add_field(name="🎫 Ticket Editors (`?wlticket`)", value=fmt_users(cfg.get("ticket_editors", [])), inline=False)
         await ctx.send(embed=embed)
 
     async def _add_shield(self, ctx: commands.Context, shield_type: str, member: discord.Member, msg_text: str):
@@ -77,11 +139,26 @@ class PermissionsMgrCog(commands.Cog):
         log_event(ctx.guild.name, "SHIELD", f"{msg_text} ({member}) [by {ctx.author}]", ctx.guild.id)
         await ctx.send(f"🛡️ {msg_text}")
 
+    async def _remove_shield(self, ctx: commands.Context, shield_type: str, member: discord.Member, msg_text: str):
+        cfg = get_guild_config(ctx.guild.id)
+        lst = cfg.get("immunity", {}).get(shield_type, [])
+        if member.id in lst:
+            lst.remove(member.id)
+            update_guild_config(ctx.guild.id, cfg)
+        log_event(ctx.guild.name, "SHIELD", f"{msg_text} ({member}) [by {ctx.author}]", ctx.guild.id)
+        await ctx.send(f"🗑️ {msg_text}")
+
     @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="banwl", description="[Owner] Protect a user from being banned by mods")
     @ember_perm("banwl", admin_only=True, console_only=True)
     async def ban_wl(self, ctx: commands.Context, member: discord.Member):
         await self._add_shield(ctx, "ban", member, "User ban whitelisted successfully.")
+
+    @discord.app_commands.default_permissions(administrator=True)
+    @commands.hybrid_command(name="unbanwl", description="[Owner] Remove ban immunity from a user")
+    @ember_perm("unbanwl", admin_only=True, console_only=True)
+    async def unban_wl(self, ctx: commands.Context, member: discord.Member):
+        await self._remove_shield(ctx, "ban", member, "User removed from ban whitelist.")
 
     @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="mutewl", description="[Owner] Protect a user from being muted by mods")
@@ -90,10 +167,22 @@ class PermissionsMgrCog(commands.Cog):
         await self._add_shield(ctx, "mute", member, "User mute whitelisted successfully.")
 
     @discord.app_commands.default_permissions(administrator=True)
+    @commands.hybrid_command(name="unmutewl", description="[Owner] Remove mute immunity from a user")
+    @ember_perm("unmutewl", admin_only=True, console_only=True)
+    async def unmute_wl(self, ctx: commands.Context, member: discord.Member):
+        await self._remove_shield(ctx, "mute", member, "User removed from mute whitelist.")
+
+    @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="kickwl", description="[Owner] Protect a user from being kicked by mods")
     @ember_perm("kickwl", admin_only=True, console_only=True)
     async def kick_wl(self, ctx: commands.Context, member: discord.Member):
         await self._add_shield(ctx, "kick", member, "User kick whitelisted successfully.")
+
+    @discord.app_commands.default_permissions(administrator=True)
+    @commands.hybrid_command(name="unkickwl", description="[Owner] Remove kick immunity from a user")
+    @ember_perm("unkickwl", admin_only=True, console_only=True)
+    async def unkick_wl(self, ctx: commands.Context, member: discord.Member):
+        await self._remove_shield(ctx, "kick", member, "User removed from kick whitelist.")
 
     @discord.app_commands.default_permissions(administrator=True)
     @commands.hybrid_command(name="modwl", aliases=["modbypass"], description="[Owner] Full moderation bypass shield for a user")

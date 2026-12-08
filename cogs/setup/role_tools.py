@@ -1,7 +1,7 @@
 import discord
 from discord.ext import commands
 from core.database import get_guild_config, update_guild_config
-from core.checks import ember_perm
+from core.checks import ember_perm, is_owner
 from core.logger import log_event
 
 class RoleToolsCog(commands.Cog):
@@ -43,6 +43,14 @@ class RoleToolsCog(commands.Cog):
         if role >= ctx.guild.me.top_role:
             await ctx.send("❌ Role is equal or higher than Ember's top role.")
             return
+        if not is_owner(ctx.author):
+            if member.id == ctx.author.id:
+                await ctx.send("❌ You cannot assign roles to yourself.")
+                return
+            if role >= ctx.author.top_role:
+                await ctx.send("❌ You cannot assign a role equal or higher than your own top role.")
+                return
+
         await member.add_roles(role, reason=f"Given by {ctx.author}")
         log_event(ctx.guild.name, "ROLE-GIVE", f"Gave @{role.name} to {member} [by {ctx.author}]", ctx.guild.id)
         await ctx.send(f"✅ Role **{role.name}** given to **{member.name}**.")
@@ -54,6 +62,11 @@ class RoleToolsCog(commands.Cog):
         if role >= ctx.guild.me.top_role:
             await ctx.send("❌ Role is equal or higher than Ember's top role.")
             return
+        if not is_owner(ctx.author):
+            if role >= ctx.author.top_role:
+                await ctx.send("❌ You cannot remove a role equal or higher than your own top role.")
+                return
+
         await member.remove_roles(role, reason=f"Removed by {ctx.author}")
         log_event(ctx.guild.name, "ROLE-REMOVE", f"Removed @{role.name} from {member} [by {ctx.author}]", ctx.guild.id)
         await ctx.send(f"🗑️ Role **{role.name}** removed from **{member.name}**.")

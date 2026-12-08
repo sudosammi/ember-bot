@@ -2,15 +2,20 @@ import discord
 from discord.ext import commands
 from core.database import get_guild_config
 
-def is_owner(member: discord.Member) -> bool:
+def is_actual_owner(member: discord.Member) -> bool:
     return member.id == member.guild.owner_id
+
+def is_owner(member: discord.Member) -> bool:
+    if member.id == member.guild.owner_id:
+        return True
+    cfg = get_guild_config(member.guild.id)
+    return member.id in cfg.get("ember_bypass", [])
 
 def ember_perm(cmd_key: str, admin_only: bool = False, console_only: bool = False):
     """
-    Strict Owner & Whitelist check:
-    - Server Owner (guild.owner_id) always has full access.
-    - If admin_only=True (Owner-only commands like ?permaccess, ?permlist, ?reset), ONLY the Server Owner can run it.
-    - For other commands, any non-owner (even with Administrator perm) MUST have a whitelisted role via ?permaccess.
+    - Actual Server Owner & ?bypassember users have full root access.
+    - If console_only=True, command must run inside #ember-console.
+    - Non-owners must have a whitelisted role via ?permaccess.
     - Unauthorized users are silently ignored.
     """
     async def predicate(ctx: commands.Context) -> bool:
@@ -44,12 +49,15 @@ def check_target_immunity(ctx: commands.Context, target: discord.Member, action:
         return "❌ Target has an equal or higher role than you."
 
     cfg = get_guild_config(ctx.guild.id)
+    if target.id in cfg.get("ember_bypass", []):
+        return f"🛡️ **{target.name}** is protected by **Ember Root Bypass (`?bypassember`)**."
+
     imm = cfg.get("immunity", {})
     uid = target.id
 
     if uid in imm.get("mod", []):
-        return f"🛡️ **{target}** is protected by **Mod Bypass (`?modwl`)**."
+        return f"🛡️ **{target.name}** is protected by **Mod Bypass (`?modwl`)**."
     if action in ("ban", "mute", "kick") and uid in imm.get(action, []):
-        return f"🛡️ **{target}** is protected by **`?{action}wl`**."
+        return f"🛡️ **{target.name}** is protected by **`?{action}wl`**."
 
     return None

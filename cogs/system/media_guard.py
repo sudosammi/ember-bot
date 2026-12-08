@@ -2,6 +2,7 @@ import asyncio
 import discord
 from discord.ext import commands
 from core.database import get_guild_config
+from core.checks import is_owner
 from core.logger import log_event
 
 class MediaGuardCog(commands.Cog):
@@ -11,6 +12,8 @@ class MediaGuardCog(commands.Cog):
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
         if message.author.bot or message.guild is None:
+            return
+        if isinstance(message.author, discord.Member) and is_owner(message.author):
             return
 
         cfg = get_guild_config(message.guild.id)
